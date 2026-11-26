@@ -5,6 +5,14 @@ presence-aware, and — the part that took the longest — **it never moves your
 
 Runs standalone or as an [ojee-console](../ojee-console) module.
 
+> **2026-11: Remote has no page of its own in the console.** Its devices are reached from
+> **Machines** (ojee-fleet), whose host cards open these Screen / Shell / Files pages in place. The
+> manifest says `nav: false` and no longer offers a summary. New: `os` and `boot` per device —
+> `{"to": "loq-windows", "label": "Reboot to Windows", "command": "sudo -n …/reboot-to-windows --now"}`
+> — and `POST /api/devices/:id/boot {"confirm": true}`, which runs that fixed command over the
+> device's ssh connection. A device whose ssh host is loopback (and not `"local": true`) loses
+> Shell and Files instead of opening a shell on the gateway's own machine.
+
 > **Status: the agent works end to end; the gateway is mid-migration.**
 > `agent/` is complete and verified. `src/` still contains the older
 > Guacamole/gnome-remote-desktop gateway and is being rewritten to proxy to agents instead.
