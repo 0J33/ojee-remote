@@ -383,6 +383,9 @@ export function createFileService({ devices, log = console } = {}) {
       }
     },
 
+    /** Run one command to completion on the device (boot switching). */
+    exec: execAll,
+
     /** Exposed for the health endpoint: which devices hold a live connection. */
     open() { return [...pool.keys()]; },
 

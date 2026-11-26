@@ -98,7 +98,13 @@ const MANIFEST = {
   ui: '/ui/index.js',
   health: '/api/health',
   icon: 'i-monitor',
-  capabilities: ['sse', 'fullscreen', 'webcodecs', 'summary'],
+  // Machines (ojee-fleet) is where these devices are reached from now: its
+  // host cards carry Screen / Shell / Files and open this module's session
+  // pages in place. This module stays mounted for those pages, its streams
+  // and its file API, but has no nav entry and no overview row of its own.
+  nav: false,
+  hidden: true,
+  capabilities: ['sse', 'fullscreen', 'webcodecs'],
 };
 
 app.get('/module.json', (_req, res) => res.json(MANIFEST));
@@ -165,19 +171,6 @@ app.get('/api/summary', (_req, res) => {
         : 'nothing to connect to right now',
     facts,
     alerts: [],
-    // The console draws this module as a screen being mirrored: one index
-    // mark per configured device with the reachable ones lit, and a scan that
-    // runs at the speed of the fastest link — stopped dead when there is
-    // nothing to connect to.
-    model: {
-      streaming: online.length > 0,
-      devices: list.length,
-      online: online.length,
-      latencyMs: online
-        .map((d) => d.latencyMs)
-        .filter((v) => Number.isFinite(v))
-        .sort((a, b) => a - b)[0] ?? null,
-    },
   });
 });
 
@@ -289,6 +282,39 @@ app.post('/api/devices/:id/unlock', async (req, res) => {
     res.status(r.ok ? 200 : 409).json(r);
   } catch (e) {
     res.status(e.status || 502).json({ error: e.code || 'agent_unreachable', detail: e.message });
+  }
+});
+
+/**
+ * Reboot a dual-boot machine into its other OS.
+ *
+ * The command is the device's `boot.command` from devices.json, run over its
+ * own ssh connection — nothing in the request decides what runs. It sets a
+ * one-shot firmware BootNext (Linux: efibootmgr; Windows: bcdedit
+ * bootsequence) and reboots, so the boot after that returns on its own.
+ * `confirm: true` in the body, like the router's restart: following a link
+ * must not be able to take a machine down.
+ */
+app.post('/api/devices/:id/boot', async (req, res) => {
+  const d = devices.get(req.params.id);
+  if (!d) return res.status(404).json({ error: 'unknown_device' });
+  if (!d.boot) return res.status(501).json({ error: 'no_boot', detail: `${d.name} has no boot block in devices.json` });
+  if (req.body?.confirm !== true) return res.status(400).json({ error: 'confirm_required', detail: 'send {"confirm": true}' });
+  if (!d.ssh) return res.status(409).json({ error: 'no_ssh', detail: `${d.name} needs an ssh block to be rebooted from here` });
+  console.log(`[boot] ${d.id} -> ${d.boot.to} (${req.get('x-console-user') || 'local'})`);
+  try {
+    // The reboot usually kills the channel before an exit status arrives;
+    // null is the expected answer, a non-zero code is a refusal.
+    const r = await Promise.race([
+      files.exec(d, d.boot.command),
+      new Promise((resolve) => setTimeout(() => resolve({ code: null, stdout: '', stderr: '' }), 15_000)),
+    ]);
+    if (r.code && r.code !== 0) {
+      return res.status(502).json({ error: 'boot_failed', detail: r.stderr || `exit ${r.code}` });
+    }
+    return res.json({ ok: true, device: d.id, to: d.boot.to });
+  } catch (e) {
+    return res.status(502).json({ error: 'ssh_failed', detail: e.message });
   }
 });
 

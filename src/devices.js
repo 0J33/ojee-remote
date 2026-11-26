@@ -190,12 +190,33 @@ export class DeviceRegistry {
           security: d.fallback.security || 'any',
         } : null,
         presence: { intervalMs: Number(d.presence?.intervalMs) || this.intervalMs },
+        /**
+         * The OS this device boots and, for one half of a dual-boot pair, the
+         * way to reboot into the other half. `boot.to` names the other device
+         * (its id), `boot.command` is run over this device's ssh connection —
+         * a fixed string from this file, never anything the browser sends.
+         * BootNext / bootsequence are one-shot, so the trip back is automatic.
+         */
+        os: d.os || null,
+        boot: d.boot && d.boot.command && d.boot.to ? {
+          to: String(d.boot.to),
+          label: d.boot.label || `Reboot to ${d.boot.to}`,
+          command: String(d.boot.command),
+        } : null,
         // Optional per-device overrides passed through to guacd.
         settings: d.settings || {},
       };
     });
 
     for (const d of this.devices) {
+      // A loopback ssh host opens a shell on whatever machine the GATEWAY
+      // runs on — the HP box — under the name of another machine. That is
+      // how "Shell on LOQ" once landed on HP. Only a device that says it is
+      // the gateway's own machine may point at itself.
+      if (d.ssh && /^(127\.|localhost$|::1$)/.test(d.ssh.host) && !raw.find((x) => x.id === d.id)?.local) {
+        console.warn(`[devices] ${d.id}: ssh host ${d.ssh.host} is this gateway, not ${d.name} — Shell and Files disabled for it. Use the machine's tailnet address, or set "local": true if the gateway really runs on ${d.name}.`);
+        d.ssh = null;
+      }
       if (!this.presence.has(d.id)) {
         this.presence.set(d.id, {
           online: null, since: null, latencyMs: null, checkedAt: 0, error: null,
@@ -240,6 +261,10 @@ export class DeviceRegistry {
       hasFallback: !!d.fallback,
       // Not a secret: the client needs it to request the same size.
       size: d.size,
+      os: d.os,
+      // The other half of a dual boot, and what the button says. The command
+      // itself stays here.
+      boot: d.boot ? { to: d.boot.to, label: d.boot.label } : null,
       online: p.online,
       since: p.since,
       latencyMs: p.latencyMs,

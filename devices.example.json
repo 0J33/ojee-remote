@@ -27,7 +27,6 @@
       "fingerprint is the host key to expect; leave it out and the first",
       "connection logs the one it saw, so there is something to paste in."
     ],
-
     "id": "loq-linux",
     "name": "LOQ · Linux",
     "protocol": "rdp",
@@ -45,7 +44,15 @@
       "keyFile": "~/.ssh/id_ed25519",
       "fingerprint": ""
     },
-    "presence": { "intervalMs": 5000 }
+    "presence": {
+      "intervalMs": 5000
+    },
+    "os": "linux",
+    "boot": {
+      "to": "loq-windows",
+      "label": "Reboot to Windows",
+      "command": "sudo -n /home/your-user/bin/reboot-to-windows --now"
+    }
   },
   {
     "id": "loq-windows",
@@ -56,16 +63,23 @@
     "username": "your-windows-user",
     "password": "",
     "monitors": "multimon",
-    "presence": { "intervalMs": 5000 }
+    "presence": {
+      "intervalMs": 5000
+    },
+    "os": "windows",
+    "boot": {
+      "to": "loq-linux",
+      "label": "Reboot to Linux",
+      "command": "C:\\\\Users\\\\your-user\\\\reboot-to-linux.bat"
+    },
+    "_boot_note": "Windows needs OpenSSH Server and an ssh block for Reboot to Linux; the .bat runs bcdedit /set {fwbootmgr} bootsequence and shutdown /r /t 0 as an administrator."
   },
-
   {
     "_comment": [
       "A headless box: no screen to take over, but a shell to work in. It",
       "shows up in the Shell view only, and its presence is sshd answering.",
       "port defaults to 22, host and username default to the device's."
     ],
-
     "id": "server",
     "name": "Home server",
     "transport": "ssh",
@@ -74,6 +88,8 @@
       "username": "your-user",
       "keyFile": "~/.ssh/id_ed25519"
     },
-    "presence": { "intervalMs": 10000 }
+    "presence": {
+      "intervalMs": 10000
+    }
   }
 ]
