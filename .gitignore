@@ -5,7 +5,7 @@ node_modules/
 # Secrets and deployment state — never commit these.
 .env
 # Holds RDP/VNC credentials for every device.
-devices.json
+devices.json*
 # The portal restore token, per machine.
 portal.json
 agent/__pycache__/
