@@ -18,15 +18,32 @@
    whatever is underneath. */
 html.rx-open, html.rx-open body { overflow: hidden; overscroll-behavior: none; }
 
+/* ...and the console's own chrome is not there at all. The page is a layer
+   inside the console's scroller (.main), and on iOS WebKit that scroller is a
+   stacking context of its own: the layer's z-index only counts inside it, so
+   the console's top bar and tab bar (its siblings, z 6) were painted over the
+   page and took its touches, the Back button and the hidden-controls handle
+   included. Hidden (not removed: nothing underneath reflows), unreachable,
+   and back the moment the page closes (ui3.js takeover() clears rx-open).
+   .main stops scrolling, which on WebKit also drops that stacking context. */
+html.rx-open .topbar, html.rx-open .tabbar, html.rx-open .side,
+html.rx-open #phead, html.rx-open .vtabs { visibility: hidden; pointer-events: none; }
+html.rx-open .main { overflow: hidden; -webkit-overflow-scrolling: auto; }
+html.rx-open .page.enter { animation: none; }
+
 /* Shell and Files: a full-screen page of their own, like Screen. Under the
    console's toasts (60), sheets (75) and modals (80); over its bars (6).
+   As tall as the console's frame (--app-h, set by ojee-ui3.js): on the iPhone
+   home-screen app that is the whole screen (926) while the viewport a fixed
+   layer measures 100% against stops at innerHeight (879), which left the
+   console's tab bar showing, and touchable, along the bottom.
    Height follows the visual viewport when shell.js sets --rx-h (the iOS
    keyboard shrinks the visual viewport, not the layout one). */
 .rx {
   position: fixed; z-index: 55;
   left: 0; right: 0;
   top: var(--rx-top, 0px);
-  height: var(--rx-h, 100%);
+  height: var(--rx-h, var(--app-h, 100%));
   display: flex; flex-direction: column;
   background: var(--page);
   color: var(--fg);

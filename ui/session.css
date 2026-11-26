@@ -14,8 +14,12 @@
 
 /* Below the console's toasts (60), sheets (75) and modals (80), above its
    top bar and tab bar (6): a toast about the clipboard must be seen. */
+/* As tall as the console's frame (--app-h), not the viewport: see .rx in
+   remote.css (the iPhone home-screen app's viewport is 47px short). */
 .rs {
-  position: fixed; inset: 0; z-index: 55;
+  position: fixed; z-index: 55;
+  top: 0; left: 0; right: 0;
+  height: var(--app-h, 100%);
   /* a remote desktop letterboxes on black in either theme */
   background: #000;
   /* Not for layout — every child is positioned. It is how session.js reads
@@ -40,8 +44,10 @@
 .rs-screen:focus-visible { outline: 2px solid var(--acc); outline-offset: -2px; border-radius: 0; }
 
 /* ---------- the two floating panels ---------- */
+/* Absolute, in the frame: its bottom is the screen's bottom (a fixed panel
+   measured from the viewport's, 47px up on the iPhone home-screen app). */
 .rs-hud {
-  position: fixed; z-index: 10;
+  position: absolute; z-index: 10;
   left: calc(var(--safe-l) + 10px);
   right: calc(var(--safe-r) + 10px);
   margin-inline: auto;
@@ -173,7 +179,7 @@ body.keyboard-open .rs-bot { transform: translateY(calc(100% + 24px)); opacity: 
    strip to its own toolbar); the visible part is a small pill, bright for
    two seconds after hiding so it is found, then quiet over the desktop. */
 .rs-handle {
-  position: fixed; z-index: 12;
+  position: absolute; z-index: 12;
   top: calc(env(safe-area-inset-top, 0px) + 6px);
   left: 50%; margin-left: -48px;
   width: 96px; height: 44px;
