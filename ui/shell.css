@@ -1,71 +1,42 @@
 /* ============================================================
-   ojee-remote — the Shell view.
+   ojee-remote — the Shell page.
 
-   Layout only. The frame, the bar and the key row are the module's
-   own primitives — `.rd-bar` / `.rd-status` from remote.css for the
-   chrome, `.rs-chip` / `.rs-icon` for the controls — so a terminal
-   sits next to a desktop without announcing that it was written
-   later. This file used to carry its own rounded, pixel-sized,
-   hard-coded-grey copies of all three, which is exactly what made
-   the view look borrowed from another app.
+   A full-screen page (the .rx frame and .rx-head header in
+   remote.css), the terminal on ojee-ui3's terminal surface — dark
+   in both themes — and its key row (.keys / .key) along the bottom,
+   on the edge of the phone's keyboard where a thumb already is.
    ============================================================ */
-
-.sh {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  /* Same bound as the Screen view's stage: height rather than min-height, so
-     the terminal fits the viewport instead of growing past it and taking the
-     page's scrollbar with it. */
-  height: calc(100dvh - 200px);
-  max-height: calc(100dvh - 200px);
-  min-height: 0;
-}
-
-/* The bar is .rd-bar; this only adds what a terminal needs on top of it. */
-.sh-bar { flex: none; }
-.sh-name {
-  font-family: var(--mono);
-  font-size: 0.68rem; font-weight: 900;
-  letter-spacing: 1px; text-transform: uppercase;
-  color: var(--ink);
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-  min-width: 0;
-}
-
-/* The key row: only what a touchscreen genuinely cannot send. Scrolls
-   sideways rather than wrapping, so it never steals a second row from the
-   terminal on a phone. */
-.sh-keys {
-  flex: none;
-  display: flex;
-  gap: 2px;
-  padding: 6px 8px;
-  overflow-x: auto;
-  background: var(--panel);
-  border: 1px solid var(--line-2);
-  scrollbar-width: none;
-}
-.sh-keys::-webkit-scrollbar { display: none; }
-.sh-keys .rs-chip { flex: 0 0 auto; }
-
-/* An icon button in the bar is the same 34px square as the back chevron, and
-   its glyph is drawn at the icon size rather than left at whatever a font
-   decides — a ⌨ emoji rendered about a third the height of the text beside
-   it and read as a broken button. */
-.sh-bar .rs-icon .ic { width: 17px; height: 17px; }
 
 .sh-term {
   flex: 1 1 auto;
-  min-height: 0;
-  padding: var(--s-2) 6px 6px var(--s-2);
-  background: var(--bg-0);
-  border: 1px solid var(--line-2);
+  min-height: 0; min-width: 0;
+  /* xterm lays out at 80 columns before the first fit; that must not widen
+     the page for a frame (iOS keeps the scroll it caused). */
+  overflow: hidden;
+  padding: 8px calc(4px + var(--safe-r)) 4px calc(12px + var(--safe-l));
+  background: var(--term);
 }
 .sh-term .xterm { height: 100%; }
-.sh-term .xterm-viewport { overflow-y: auto; }
+.sh-term .xterm-viewport { overflow-y: auto; overscroll-behavior: contain; background: var(--term) !important; }
+/* xterm's input is a hidden textarea; below 16px iOS zooms the page into it. */
+.sh-term .xterm-helper-textarea { font-size: 16px !important; }
 
-@media (max-width: 560px) {
-  .sh { height: calc(100dvh - 150px); max-height: calc(100dvh - 150px); }
-  .sh-name { display: none; }
+.sh-keys {
+  flex: none;
+  padding: 8px calc(10px + var(--safe-r)) calc(8px + var(--safe-b)) calc(10px + var(--safe-l));
+  background: #0d0d0e;
+  touch-action: pan-x;
+  overscroll-behavior-x: contain;
+}
+/* With the keyboard up, the home-indicator inset is under the keyboard. */
+.rsh.kbd-open .sh-keys { padding-bottom: 8px; }
+.sh-keys .key { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; touch-action: manipulation; }
+/* Latched Ctrl: filled, and says so (aria-pressed) */
+.sh-keys .key.on { background: #2fd8ee; border-color: transparent; color: #04141a; }
+@media (hover: hover) and (pointer: fine) {
+  .sh-keys .key:hover { background: #222225; }
+  .sh-keys .key.on:hover { background: #2fd8ee; }
+}
+@container app (max-width: 699px) {
+  .rsh .rx-name span { display: none; }
 }

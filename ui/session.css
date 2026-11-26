@@ -1,158 +1,236 @@
 /* ============================================================
-   ojee-remote — the fullscreen session.
+   ojee-remote — the Screen page (a remote desktop, full screen).
 
-   A port of rdp.ojee.net's stylesheet onto the design system:
-   same layout and behaviour, ojee-ui tokens and zero radius
-   instead of the old warm palette and rounded corners.
+   ojee-ui3: tokens, radius, Geist / Geist Mono, its buttons and
+   segmented controls. Module-only rules, every selector rs- / rk-
+   / rd- prefixed: module stylesheets share one document.
 
-   The structure is deliberately unchanged. A full-bleed screen
-   with two dismissable floating overlays is what made the
-   original usable on a phone — the desktop gets the whole
-   viewport, and the controls sit on top of it rather than
-   stealing space from it.
+   The structure is the one that made rdp.ojee.net usable on a
+   phone: the desktop gets the entire viewport and two floating
+   panels sit over it, dismissable. Hidden, a small handle stays
+   at the top edge — a touchscreen has no hover and no keyboard,
+   so without it there was no way back.
    ============================================================ */
 
-.rs { position: fixed; inset: 0; z-index: var(--z-modal); background: #000; } /* a remote desktop letterboxes on black in either theme */
+/* Below the console's toasts (60), sheets (75) and modals (80), above its
+   top bar and tab bar (6): a toast about the clipboard must be seen. */
+.rs {
+  position: fixed; inset: 0; z-index: 55;
+  /* a remote desktop letterboxes on black in either theme */
+  background: #000;
+  /* Not for layout — every child is positioned. It is how session.js reads
+     the top safe-area inset (the edge-swipe strip starts under it). */
+  padding-top: env(safe-area-inset-top, 0px);
+  font-family: var(--font-sans);
+  color: var(--fg);
+}
 
-/* The remote screen owns the viewport. 100dvh, not 100vh: on iOS the latter
-   is the *largest* viewport and leaves the bottom strip under the browser UI. */
+/* The remote screen owns the viewport and every gesture on it: browser pan
+   and zoom on top of a trackpad surface fights every drag. */
 .rs-screen {
   position: absolute; inset: 0;
   overflow: hidden;
   background: #000;
-  /* The session owns its own gestures; browser pan/zoom on top of a trackpad
-     surface fights every drag. */
   touch-action: none;
   -webkit-user-select: none; user-select: none;
+  -webkit-touch-callout: none;
   cursor: crosshair;
 }
 .rs-screen canvas { display: block; }
-.rs-screen:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.rs-screen:focus-visible { outline: 2px solid var(--acc); outline-offset: -2px; border-radius: 0; }
 
-/* ---------- floating overlays ---------- */
-/* The surface itself is shared — see "shared controls" in remote.css. What is
-   session-only is that these two float over the desktop rather than sit in a
-   column, so the positioning rides with the modifiers. */
+/* ---------- the two floating panels ---------- */
 .rs-hud {
-  background: var(--chrome-surface);
-  border: 1px solid var(--line-strong);
-  -webkit-backdrop-filter: var(--chrome-blur);
-  backdrop-filter: var(--chrome-blur);
-  transition: transform 0.2s ease, opacity 0.2s ease;
-}
-.rs-hud--top, .rs-hud--bottom {
-  position: fixed;
-  left: max(10px, calc(env(safe-area-inset-left, 0px) + 10px));
-  right: max(10px, calc(env(safe-area-inset-right, 0px) + 10px));
-  max-width: 920px;
+  position: fixed; z-index: 10;
+  left: calc(var(--safe-l) + 10px);
+  right: calc(var(--safe-r) + 10px);
   margin-inline: auto;
-  z-index: 10;
+  background: color-mix(in srgb, var(--panel) 86%, transparent);
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-5);
+  box-shadow: var(--sh-3);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  backdrop-filter: blur(18px) saturate(160%);
+  transition: transform 300ms var(--ease-drawer), opacity 200ms ease;
 }
-.rs-hud--top {
+@media (prefers-reduced-transparency: reduce) {
+  .rs-hud { background: var(--panel); -webkit-backdrop-filter: none; backdrop-filter: none; }
+}
+
+/* top: who, how it is going, and how it is shown */
+.rs-top {
   top: calc(env(safe-area-inset-top, 0px) + 10px);
-  padding: 6px 8px;
-  display: flex; align-items: center; gap: 8px;
-  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.45);
+  max-width: 1120px;
+  display: flex; align-items: center; flex-wrap: wrap;
+  gap: 6px 8px;
+  padding: 6px;
 }
-.rs-hud--bottom {
-  bottom: calc(env(safe-area-inset-bottom, 0px) + 10px);
-  padding: 8px;
-  display: flex; flex-direction: column; gap: 8px;
-  box-shadow: 0 -8px 30px rgba(0, 0, 0, 0.45);
+.rs-back, .rs-hide { flex: none; }
+.rs-hide .i { transform: rotate(180deg); }
+.rs-id { display: flex; flex-direction: column; gap: 1px; min-width: 0; flex: 0 1 auto; padding-right: 6px; }
+.rs-name {
+  font-size: 13.5px; font-weight: 600; letter-spacing: -.01em; line-height: 1.25;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-/* Hidden means gone, not merely transparent — a pointer-events:none overlay
-   still steals the top of the screen from the trackpad if it is laid out. */
-.rs-hud--top.hidden { transform: translateY(calc(-100% - 30px)); opacity: 0; pointer-events: none; }
-.rs-hud--bottom.hidden { transform: translateY(calc(100% + 30px)); opacity: 0; pointer-events: none; }
-
-.rs-hud-main { display: flex; align-items: center; gap: 10px; flex: 1 1 auto; min-width: 0; flex-wrap: wrap; }
-.rs-hud-actions { display: flex; gap: 4px; flex: 0 0 auto; }
-
 .rs-status {
-  font-family: var(--mono); font-size: 0.62rem;
-  letter-spacing: 0.1em; text-transform: uppercase;
-  color: var(--dim); white-space: nowrap;
-  overflow: hidden; text-overflow: ellipsis; max-width: 30ch;
+  display: flex; align-items: center; gap: 6px; min-width: 0; max-width: 40ch;
+  font-size: 12px; line-height: 1.3; color: var(--fg-3);
 }
-.rs-status.ok  { color: var(--accent); }
-.rs-status.err { color: var(--err); }
+.rs-status-t { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.rs-status .dot { --c: var(--acc); }
+.rs-status[data-kind="ok"] .dot { --c: var(--ok); }
+.rs-status[data-kind="warn"] .dot { --c: var(--warn); }
+.rs-status[data-kind="err"] .dot { --c: var(--err); }
+.rs-status[data-kind="err"] .rs-status-t { color: var(--err); }
 
-.rs-group { display: flex; align-items: center; gap: 6px; min-width: 0; }
-.rs-label {
-  font-family: var(--hud); font-size: 0.55rem;
-  letter-spacing: 0.18em; text-transform: uppercase; color: var(--dim);
+.rs-ctrls {
+  display: flex; align-items: center; gap: 6px;
+  flex: 1 1 auto; justify-content: flex-end; min-width: 0;
+  overflow-x: auto; scrollbar-width: none;
+  touch-action: pan-x; overscroll-behavior-x: contain;
+}
+.rs-ctrls::-webkit-scrollbar { display: none; }
+.rs-grp { display: flex; align-items: center; gap: 6px; flex: none; }
+.rs-grp + .rs-grp { padding-left: 8px; margin-left: 2px; border-left: 1px solid var(--line); }
+.rs-lbl { font-size: 11.5px; color: var(--fg-3); white-space: nowrap; }
+.rs-grp .btn .i { color: var(--fg-3); }
+
+/* monitor / device segments */
+.rs .seg .rd-unshared { text-decoration: line-through; opacity: .55; }
+.rs .seg .rs-off { opacity: .55; }
+.rs .seg .rd-primary::after {
+  content: ''; width: 4px; height: 4px; border-radius: 50%;
+  background: currentColor; margin-left: 1px; opacity: .8;
+}
+.rd-reshare { border-style: dashed; }
+
+/* bottom: what a touchscreen cannot otherwise send */
+.rs-bot {
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 10px);
+  max-width: 960px;
+  display: flex; flex-direction: column; gap: 6px;
+  padding: 6px;
+}
+.rs-keyrow, .rs-fkeys {
+  display: flex; gap: 4px;
+  overflow-x: auto; scrollbar-width: none;
+  touch-action: pan-x; overscroll-behavior-x: contain;
+}
+.rs-keyrow::-webkit-scrollbar, .rs-fkeys::-webkit-scrollbar { display: none; }
+.rs-fkeys { padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+.rs-actrow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+.rs-cell { display: flex; gap: 4px; flex-wrap: wrap; }
+#rd-kbd { margin-left: auto; }
+
+/* keys: dense (a row of thirteen has to fit a phone), 44px to a finger */
+.rk {
+  flex: none; position: relative;
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  min-width: 40px; height: 34px; padding: 0 10px;
+  border-radius: var(--r-2);
+  background: var(--raised);
+  border: 1px solid var(--line-2);
+  color: var(--fg);
+  font: 500 12.5px/1 var(--font-mono);
+  letter-spacing: -.01em;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: transform 100ms var(--ease-out), background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+  touch-action: manipulation;
+  -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+}
+.rk:active { transform: scale(.96); background: var(--hover); }
+.rk-ic { padding: 0; width: 40px; }
+.rk-warn { color: var(--err); }
+.rk-acc { background: var(--inv); color: var(--inv-fg); border-color: transparent; font-family: var(--font-sans); font-size: 13px; }
+.rk-acc:active { background: color-mix(in srgb, var(--inv) 86%, var(--page)); }
+/* A modifier says which of its three states it is in by shape as well as
+   colour: armed (next key only) is a dashed edge, locked is filled. */
+.rk.armed { border-style: dashed; border-color: var(--acc); color: var(--acc); background: color-mix(in srgb, var(--acc) 8%, var(--raised)); }
+.rk.on { background: var(--acc); border-color: transparent; color: var(--inv-fg); }
+@media (hover: hover) and (pointer: fine) {
+  .rk:hover { background: var(--hover); }
+  .rk.on:hover { background: color-mix(in srgb, var(--acc) 88%, var(--fg)); }
+  .rk-acc:hover { background: color-mix(in srgb, var(--inv) 86%, var(--page)); }
+}
+@media (pointer: coarse) {
+  .rk { height: 40px; min-width: 44px; }
+  .rk-ic { width: 44px; }
 }
 
-/* Modifiers are tri-state and each state must be distinguishable WITHOUT
-   colour: armed carries a dashed edge, locked is filled. */
-.rs-mod.armed {
-  border-style: dashed;
-  border-color: var(--accent);
-  color: var(--accent);
-  background: var(--accent-08);
-}
-.rs-chip--kbd { border-color: var(--accent); color: var(--accent); }
+/* ---------- hidden ---------- */
+/* Gone, not merely transparent: an invisible panel still in the way would
+   steal the top of the screen from the trackpad. (session.js also makes
+   them inert, so a keyboard cannot tab into them.) */
+.rs[data-hud="hidden"] .rs-top { transform: translateY(calc(-100% - 24px - env(safe-area-inset-top, 0px))); opacity: 0; pointer-events: none; }
+.rs[data-hud="hidden"] .rs-bot { transform: translateY(calc(100% + 24px + env(safe-area-inset-bottom, 0px))); opacity: 0; pointer-events: none; }
+/* The OS keyboard is the only control that matters while it is up. */
+body.keyboard-open .rs-bot { transform: translateY(calc(100% + 24px)); opacity: 0; pointer-events: none; }
 
-/* ---------- bottom rows ---------- */
-.rs-row { display: flex; gap: 2px; }
-.rs-keys { flex-wrap: wrap; }
-.rs-actions { gap: var(--s-2); flex-wrap: wrap; }
-
-.rs-cell { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.rs-cell-label {
-  font-family: var(--hud); font-size: 0.55rem;
-  letter-spacing: 0.18em; text-transform: uppercase; color: var(--dim);
-}
-.rs-cell-body { display: flex; gap: 2px; flex-wrap: wrap; }
-
-/* F-keys live behind a disclosure: twelve more chips permanently on screen
-   would push the trackpad area off a phone. */
-.rs-details { position: relative; }
-.rs-details > summary { list-style: none; display: inline-flex; align-items: center; }
-.rs-details > summary::-webkit-details-marker { display: none; }
-.rs-fkeys {
-  position: absolute; bottom: calc(100% + 4px); left: 0;
-  padding: 4px;
-  background: var(--chrome-3);
-  border: 1px solid var(--line-strong);
-  box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.5);
-  width: max-content; max-width: 88vw;
-}
-
-/* ---------- reveal ---------- */
-.rs-reveal {
-  position: fixed;
-  top: calc(env(safe-area-inset-top, 0px) + 8px);
-  left: 50%; transform: translateX(-50%) translateY(-140%);
-  display: inline-flex; align-items: center; justify-content: center;
-  width: 44px; height: 30px;
-  background: var(--chrome-surface);
-  border: 1px solid var(--line-strong);
-  -webkit-backdrop-filter: var(--chrome-blur);
-  backdrop-filter: var(--chrome-blur);
-  color: var(--accent);
-  cursor: pointer; z-index: 11;
-  transition: transform 0.2s ease, opacity 0.2s ease;
+/* ---------- the handle ---------- */
+/* What is left on screen when the controls are hidden. The hit area is a
+   generous 96 × 44 under the safe area (iOS gives a tap on the very top
+   strip to its own toolbar); the visible part is a small pill, bright for
+   two seconds after hiding so it is found, then quiet over the desktop. */
+.rs-handle {
+  position: fixed; z-index: 12;
+  top: calc(env(safe-area-inset-top, 0px) + 6px);
+  left: 50%; margin-left: -48px;
+  width: 96px; height: 44px;
+  display: grid; place-items: center;
   opacity: 0; pointer-events: none;
+  transform: translateY(-10px);
+  transition: opacity 180ms ease, transform 260ms var(--ease-out);
+  touch-action: none;
+  -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
 }
-.rs-reveal.show { transform: translateX(-50%) translateY(0); opacity: 1; pointer-events: auto; }
-
-/* ---------- on-screen keyboard ---------- */
-/* When the OSK opens the view slides up to keep the pointer above it, at the
-   same zoom (see session.js), and the HUD slides away, because the keyboard is
-   the only control that matters at that moment. */
-body.keyboard-open .rs-hud--bottom { transform: translateY(calc(100% + 30px)); opacity: 0; pointer-events: none; }
-
-@media (max-width: 700px) {
-  .rs-status { max-width: 16ch; }
-  .rs-chip { padding: 0 7px; font-size: 0.62rem; }
-  .rs-hud--top { flex-wrap: wrap; }
+.rs[data-hud="hidden"] .rs-handle { opacity: 1; pointer-events: auto; transform: none; transition-delay: 120ms; }
+.rs-handle-pill {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 56px; height: 26px; border-radius: 13px;
+  background: color-mix(in srgb, var(--panel) 70%, transparent);
+  border: 1px solid color-mix(in srgb, var(--fg) 18%, transparent);
+  color: var(--fg);
+  box-shadow: var(--sh-2);
+  -webkit-backdrop-filter: blur(12px) saturate(160%);
+  backdrop-filter: blur(12px) saturate(160%);
+  opacity: .6;
+  transition: opacity 400ms ease, transform 120ms var(--ease-out), background-color 150ms ease;
 }
-@media (prefers-reduced-motion: reduce) {
-  .rs-hud, .rs-reveal { transition: none; }
+.rs-handle.fresh .rs-handle-pill { opacity: 1; transition-duration: 150ms; }
+.rs-handle:active .rs-handle-pill { transform: scale(.94); opacity: 1; transition-duration: 80ms; }
+.rs-handle:focus-visible { outline: none; }
+.rs-handle:focus-visible .rs-handle-pill { opacity: 1; outline: 2px solid var(--acc); outline-offset: 2px; }
+@media (hover: hover) and (pointer: fine) {
+  .rs-handle:hover .rs-handle-pill { opacity: 1; background: var(--panel); }
 }
 
-/* ── agent transport ───────────────────────────────────────────────────
+/* ---------- the blocker ---------- */
+/* Shown when the session has stopped retrying. It covers the picture: a dead
+   session's last frame looks like a desktop that has merely gone still. */
+.rs-blocker {
+  position: absolute; inset: 0; z-index: 9;     /* under the panels (10) */
+  display: grid; place-items: center;
+  padding: 24px calc(16px + var(--safe-r)) 24px calc(16px + var(--safe-l));
+  background: rgba(0, 0, 0, .6);
+  -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px);
+  animation: ui3-fade 200ms ease;
+}
+.rs-blocker-card {
+  width: min(440px, 100%);
+  display: grid; gap: 8px;
+  padding: 20px;
+  background: var(--panel);
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-5);
+  box-shadow: var(--sh-3);
+  animation: ui3-pop 220ms var(--ease-out);
+}
+.rs-blocker-title { font-size: 15px; font-weight: 600; letter-spacing: -.01em; text-wrap: balance; }
+.rs-blocker-detail { font-size: 13.5px; line-height: 1.5; color: var(--fg-2); text-wrap: pretty; }
+.rs-blocker-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+
+/* ---------- agent transport ----------
    The view is sized in DESKTOP pixels; the canvas or video stretches the
    (scaled) stream to fill it, and the session transforms the wrapper. */
 .rd-agent-view { position: absolute; left: 0; top: 0; transform-origin: 0 0; background: #000; }
@@ -164,67 +242,27 @@ video.rd-agent-media { object-fit: fill; pointer-events: none; }
   width: 12px; height: 18px;
   pointer-events: none;
   z-index: 1;
-  filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.5));
+  filter: drop-shadow(0 1px 1px rgba(0, 0, 0, .5));
 }
 .rd-cursor svg { display: block; }
 
-/* A monitor that is part of the desk but outside the share: still focusable
-   (so you can see where it is and move the pointer there), visibly not live. */
-.rs-chip.rd-unshared { text-decoration: line-through; opacity: 0.55; }
-.rs-chip.rd-reshare { border-style: dashed; }
-
-/* ---------- the blocker ----------
-
-   Shown when the session has stopped retrying. It deliberately covers the
-   screen area: a dead session's last frame is a lie — it looks like a working
-   desktop that has merely gone still — and a thirty-character status chip in
-   the corner is not enough to correct it. Every selector is prefixed, like the
-   rest of this file, because module stylesheets share one document. */
-.rs-blocker {
-  position: absolute; inset: 0;
-  display: flex; align-items: center; justify-content: center;
-  padding: 24px;
-  background: rgba(0, 0, 0, 0.72);
-  -webkit-backdrop-filter: blur(3px);
-  backdrop-filter: blur(3px);
-  z-index: 9;                 /* under the HUD (10): the controls stay usable */
-}
-.rs-blocker-card {
-  width: min(460px, 100%);
-  display: grid; gap: 10px;
-  padding: 18px;
-  background: var(--chrome-surface, #111);
-  border: 1px solid var(--line-strong);
-}
-.rs-blocker-title {
-  margin: 0;
-  font-family: var(--mono); font-size: 0.9rem; color: var(--ink);
-}
-.rs-blocker-detail {
-  margin: 0;
-  font-size: 0.78rem; line-height: 1.55; color: var(--ink-2);
-}
-.rs-blocker-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
-.rs-blocker-btn {
-  font-family: var(--mono); font-size: 0.7rem;
-  letter-spacing: 0.08em; text-transform: uppercase;
-  padding: 8px 12px; min-height: 38px;      /* a real tap target on a phone */
-  color: var(--ink); background: transparent;
-  border: 1px solid var(--line-strong); cursor: pointer;
-}
-.rs-blocker-btn:hover { border-color: var(--accent); color: var(--accent); }
-.rs-blocker-btn.is-primary {
-  background: var(--accent); border-color: var(--accent); color: #000;
-}
-.rs-blocker-btn.is-primary:hover { opacity: 0.85; color: #000; }
-
-@media (max-width: 560px) {
-  .rs-blocker-actions { flex-direction: column; }
-  .rs-blocker-btn { width: 100%; }
+/* ---------- phones ---------- */
+@container app (max-width: 699px) {
+  /* two lines: who + hide, then the controls scrolling sideways */
+  .rs-top { left: calc(var(--safe-l) + 8px); right: calc(var(--safe-r) + 8px); top: calc(env(safe-area-inset-top, 0px) + 8px); }
+  .rs-id { flex: 1 1 0; }
+  .rs-hide { order: 2; }
+  .rs-ctrls { order: 3; flex: 1 1 100%; justify-content: flex-start; padding-top: 6px; border-top: 1px solid var(--line); }
+  .rs-lbl { display: none; }
+  .rs-grp .btn span { display: none; }
+  .rs-grp .btn { padding: 0 10px; }
+  .rs-bot { left: calc(var(--safe-l) + 8px); right: calc(var(--safe-r) + 8px); bottom: calc(env(safe-area-inset-bottom, 0px) + 8px); }
+  .rs-actrow { gap: 6px; }
+  .rs-blocker-actions .btn { flex: 1 1 100%; }
 }
 
-/* The main display among the monitor chips: a small square after the number. */
-.rs-chip.rd-primary::after {
-  content: ''; display: inline-block; width: 4px; height: 4px; margin-left: 5px;
-  vertical-align: 0.15em; background: currentColor;
+@media (prefers-reduced-motion: reduce) {
+  .rs-hud, .rs-handle, .rs-handle-pill { transition: opacity 150ms ease; }
+  .rs[data-hud="hidden"] .rs-top, .rs[data-hud="hidden"] .rs-bot, body.keyboard-open .rs-bot { transform: none; }
+  .rs-blocker, .rs-blocker-card { animation: ui3-fade 150ms ease; }
 }

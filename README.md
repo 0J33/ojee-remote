@@ -13,6 +13,12 @@ Runs standalone or as an [ojee-console](../ojee-console) module.
 > device's ssh connection. A device whose ssh host is loopback (and not `"local": true`) loses
 > Shell and Files instead of opening a shell on the gateway's own machine.
 
+> **2026-11-26: the pages are ojee-ui3.** Screen, Shell and Files are full-screen pages on the
+> console's design system (vendored `public/ojee-ui3.*`, `icons3.svg`, `fonts/`; shared helpers in
+> `ui/ui3.js`), dialogs and the phone row menu are ojee-ui3 sheets. Hiding the Screen controls
+> leaves a handle at the top edge; a three-finger tap, a swipe down from the top edge, or
+> Ctrl+Alt+Shift+H also toggles them, and none of those reach the remote machine.
+
 > **Status: the agent works end to end; the gateway is mid-migration.**
 > `agent/` is complete and verified. `src/` still contains the older
 > Guacamole/gnome-remote-desktop gateway and is being rewritten to proxy to agents instead.

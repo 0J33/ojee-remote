@@ -32,6 +32,7 @@
 
 import Guacamole from '../guac-js/guacamole-common.js';
 import { hudMarkup } from './session-hud.js';
+import { loadUi3, ensureIcons, takeover } from './ui3.js';
 import { connectAgent, canUseWebCodecs, canUseMse } from './agent-transport.js';
 
 /**
@@ -48,16 +49,48 @@ export function startSession({ host, ctx: context, deviceId, onExit }) {
   const root = host;
   const ctx = context;
   root.innerHTML = hudMarkup();
+  ensureIcons();
+  takeover(true);
+  // ojee-ui3.js slides the segmented controls' indicator. Optional: without
+  // it the pressed segment is still drawn as pressed.
+  let ui3 = null;
+  loadUi3(ctx.base).then((u) => { ui3 = u; placeSegs(); });
+  const placeSegs = () => ui3?.placeSegs?.(root);
 
 
   // ── DOM ───────────────────────────────────────────────────────────────
   const screenEl = root.querySelector('#rd-screen');
   const statusEl = root.querySelector('#rd-status');
+  const statusText = statusEl.querySelector('.rs-status-t');
+  const nameEl = root.querySelector('#rd-name');
   const devicesEl = root.querySelector('#rd-devices');
   const monitorsEl = root.querySelector('#rd-monitors');
   const hudTop = root.querySelector('#rd-hud-top');
   const hudBottom = root.querySelector('#rd-hud-bottom');
   const reveal = root.querySelector('#rd-reveal');
+  const rsEl = root.querySelector('.rs');
+
+  // ── controls shown / hidden ───────────────────────────────────────────
+  // Hidden, the screen is the whole display and the handle is the way back
+  // (plus the three-finger tap, the edge swipe and the shortcut). The handle
+  // starts fully visible and settles to a quiet pill, so the first time it
+  // says where it is without sitting bright over the desktop forever.
+  let hudShown = true;
+  let settleTimer = null;
+  function setHud(show) {
+    hudShown = !!show;
+    rsEl.dataset.hud = hudShown ? 'shown' : 'hidden';
+    hudTop.inert = !hudShown;
+    hudBottom.inert = !hudShown;
+    reveal.tabIndex = hudShown ? -1 : 0;
+    reveal.setAttribute('aria-hidden', String(hudShown));
+    clearTimeout(settleTimer);
+    reveal.classList.toggle('fresh', !hudShown);
+    if (!hudShown) settleTimer = setTimeout(() => reveal.classList.remove('fresh'), 2200);
+    const hide = root.querySelector('#rd-hide');
+    if (hudShown && document.activeElement === reveal) hide.focus({ preventScroll: true });
+    else if (!hudShown && hudTop.contains(document.activeElement)) reveal.focus({ preventScroll: true });
+  }
 
   const wsProto = location.protocol === 'https:' ? 'wss:' : 'ws:';
 
@@ -147,8 +180,10 @@ export function startSession({ host, ctx: context, deviceId, onExit }) {
 
   // ── status helpers ────────────────────────────────────────────────────
   function setStatus(text, kind = '') {
-    statusEl.textContent = text;
-    statusEl.dataset.kind = kind;
+    statusText.textContent = text;
+    // '' is "working on it" (connecting, switching): the dot pulses.
+    statusEl.dataset.kind = kind || 'info';
+    statusEl.querySelector('.dot').classList.toggle('live', !kind || kind === 'info');
   }
 
   // ── connection ────────────────────────────────────────────────────────
@@ -294,6 +329,8 @@ export function startSession({ host, ctx: context, deviceId, onExit }) {
     blockerEl.className = 'rs-blocker';
     const card = document.createElement('div');
     card.className = 'rs-blocker-card';
+    card.setAttribute('role', 'alertdialog');
+    card.setAttribute('aria-label', title);
 
     const h = document.createElement('h2');
     h.className = 'rs-blocker-title';
@@ -310,7 +347,7 @@ export function startSession({ host, ctx: context, deviceId, onExit }) {
     for (const a of actions) {
       const b = document.createElement('button');
       b.type = 'button';
-      b.className = `rs-blocker-btn${a.primary ? ' is-primary' : ''}`;
+      b.className = `btn${a.primary ? ' pri' : ''}`;
       b.textContent = a.label;
       b.addEventListener('click', () => a.run());
       row.appendChild(b);
@@ -603,16 +640,23 @@ export function startSession({ host, ctx: context, deviceId, onExit }) {
   // renderDeviceChips() before connect(), so every session stopped at
   // "connecting…" — for every device. `npm run lint` now catches this.
   function renderDeviceChips() {
-    root.querySelector('#rd-devices-group').hidden = devices.length <= 1;
-    devicesEl.innerHTML = '';
-    devices.forEach((d) => {
+    // Only machines with a screen: a terminal-only box in this list is a
+    // button that can only fail.
+    const screens = devices.filter((d) => d.transport !== 'ssh');
+    root.querySelector('#rd-devices-group').hidden = screens.length <= 1;
+    if (activeDevice) nameEl.textContent = activeDevice.name;
+    devicesEl.innerHTML = '<span class="ind"></span>';
+    screens.forEach((d) => {
       const b = document.createElement('button');
-      b.className = 'rs-chip' + (activeDevice && d.id === activeDevice.id ? ' on' : '');
+      b.type = 'button';
+      b.setAttribute('aria-pressed', String(!!activeDevice && d.id === activeDevice.id));
       b.textContent = d.name;
-      b.title = d.local ? 'this host' : 'remote (over Tailscale)';
+      b.title = d.online === false ? `${d.name} · offline` : d.name;
+      if (d.online === false) b.classList.add('rs-off');
       b.onclick = () => switchDevice(d);
       devicesEl.appendChild(b);
     });
+    placeSegs();
   }
 
   async function switchDevice(d) {
@@ -679,8 +723,21 @@ export function startSession({ host, ctx: context, deviceId, onExit }) {
   // Every session is the former now.
   const isRdp = () => client?.kind === 'rdp';
 
+  function monitorButton(label, pressed, title, onclick) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.setAttribute('aria-pressed', String(!!pressed));
+    b.textContent = label;
+    if (title) b.title = title;
+    b.onclick = onclick;
+    monitorsEl.appendChild(b);
+    return b;
+  }
+
   function renderMonitorChips() {
-    monitorsEl.innerHTML = '';
+    monitorsEl.innerHTML = '<span class="ind"></span>';
+    const slot = root.querySelector('#rd-reshare-slot');
+    slot.innerHTML = '';
     if (monitors.length <= 1) {
       root.querySelector('#rd-monitors-group').hidden = true;
       return;
@@ -692,29 +749,20 @@ export function startSession({ host, ctx: context, deviceId, onExit }) {
     // no client-side cropping. VNC devices keep the original crop behavior.
     if (isRdp()) {
       monitors.forEach((m, i) => {
-        const b = document.createElement('button');
-        b.className = 'rs-chip' + (m.primary ? ' on' : '');
-        b.textContent = String(i + 1);
-        b.title = `${m.name}  ${m.w}×${m.h}` + (m.primary ? '  (streaming)' : '');
-        b.onclick = () => switchPrimary(m);
-        monitorsEl.appendChild(b);
+        monitorButton(String(i + 1), m.primary,
+          `${m.name}  ${m.w}×${m.h}` + (m.primary ? '  (streaming)' : ''), () => switchPrimary(m));
       });
+      placeSegs();
       return;
     }
 
-    const allBtn = document.createElement('button');
-    allBtn.className = 'rs-chip' + (focusedMonitor === null ? ' on' : '');
-    allBtn.textContent = 'All';
-    allBtn.onclick = () => focusMonitor(null);
-    monitorsEl.appendChild(allBtn);
+    monitorButton('All', focusedMonitor === null, 'Every monitor', () => focusMonitor(null));
 
     // Numbered left to right, the way they sit on the desk.
     const ordered = [...monitors].sort((a, b) => (a.x - b.x) || (a.y - b.y));
     ordered.forEach((m, i) => {
-      const b = document.createElement('button');
-      b.className = 'rs-chip' + (focusedMonitor && focusedMonitor.name === m.name ? ' on' : '')
-        + (m.capturable === false ? ' rd-unshared' : '');
-      b.textContent = String(i + 1);
+      const b = monitorButton(String(i + 1), focusedMonitor && focusedMonitor.name === m.name, '', null);
+      if (m.capturable === false) b.classList.add('rd-unshared');
       // The main display is marked by a small square, not a star glyph.
       if (m.primary) { b.classList.add('rd-primary'); b.setAttribute('aria-label', `Monitor ${i + 1}, main display`); }
       b.title = `${m.name}  ${m.w}×${m.h}  @${m.x},${m.y}`
@@ -722,16 +770,17 @@ export function startSession({ host, ctx: context, deviceId, onExit }) {
       // An unshared monitor is still part of the desk - the pointer can go
       // there and focusing it shows where it is - it just renders black.
       b.onclick = () => focusMonitor(m);
-      monitorsEl.appendChild(b);
     });
+    placeSegs();
 
     if (client?.kind === 'agent' && monitors.some((m) => m.capturable === false)) {
       const r = document.createElement('button');
-      r.className = 'rs-chip rd-reshare';
+      r.type = 'button';
+      r.className = 'btn sm rd-reshare';
       r.textContent = 'Re-share';
       r.title = 'Ask the host to share every monitor. Someone at the machine has to accept the prompt.';
       r.onclick = regrant;
-      monitorsEl.appendChild(r);
+      slot.appendChild(r);
     }
   }
 
@@ -1024,6 +1073,12 @@ export function startSession({ host, ctx: context, deviceId, onExit }) {
   const TAP_DRAG_GAP_MS = 350;       // window after a tap to start tap-and-drag
   const MOVE_THRESHOLD = 10;         // pixels — beyond this, finger is dragging
   const TWO_FINGER_LOCK_PX = 14;     // one axis must move this much to commit
+  const THREE_TAP_MS = 600;          // three fingers down and up within this → toggle the controls
+  const EDGE_SWIPE_PX = 36;          // down from the top edge this far → show the controls
+  // The top strip that belongs to the edge swipe while the controls are hidden:
+  // the safe area (the notch, iOS's status bar) plus a finger's width.
+  // (.rs carries the top safe-area inset as its padding, so it can be read.)
+  const edgeZone = () => (parseFloat(getComputedStyle(rsEl).paddingTop) || 0) + 28;
   const SCROLL_STEP_PX = 24;         // finger travel per wheel tick (scroll)
 
   // State machine. Only one is active at any time.
@@ -1034,6 +1089,9 @@ export function startSession({ host, ctx: context, deviceId, onExit }) {
   //   awaiting_drag      — just finished a tap, watching for a re-tap to drag
   //   dragging_left      — re-tap arrived in window; left button held during drag
   //   two_finger         — two fingers down; sub-mode decided in touchmove
+  //   three_finger       — three fingers: toggles the controls on lift, sends nothing
+  //   edge / edge_done   — started on the top edge with the controls hidden:
+  //                        a swipe down shows them, sends nothing
   let tpState = 'idle';
   let tpStartedAt = 0;
   let tpStartX = 0, tpStartY = 0;
@@ -1050,8 +1108,10 @@ export function startSession({ host, ctx: context, deviceId, onExit }) {
   let tpLastCx = 0, tpLastCy = 0;
 
   function isHudInteractive(target) {
+    // The whole HUD, not just its buttons: a finger on a panel's padding or
+    // the scrolling key row is not a finger on the desktop.
     return !!(target && target.closest && target.closest(
-      'button, summary, input, a, [contenteditable], select, label, .chip-details[open] .fkeys'
+      'button, input, a, [contenteditable], select, label, .rs-hud, .rs-handle, .rs-blocker-card'
     ));
   }
 
@@ -1071,6 +1131,30 @@ export function startSession({ host, ctx: context, deviceId, onExit }) {
     if (isHudInteractive(e.target)) return;
     e.preventDefault();
     e.stopPropagation();
+
+    // Three fingers: the controls, never the desktop. Whatever the first two
+    // fingers had started is abandoned (a held button is let go first).
+    if (e.touches.length >= 3) {
+      clearHoldRightTimer();
+      clearAwaitingDragTimer();
+      if (tpState === 'holding_right' || tpState === 'dragging_left') sendPointer(0);
+      tpTwoFingerMode = null;
+      tpState = 'three_finger';
+      tpStartedAt = Date.now();
+      return;
+    }
+    if (tpState === 'three_finger') return;   // a finger of it landing late
+
+    // A finger that starts on the very top edge while the controls are
+    // hidden is the swipe that brings them back. It is never sent: the
+    // trackpad is relative, so nothing is lost by giving it this strip.
+    if (e.touches.length === 1 && !hudShown && e.touches[0].clientY <= edgeZone()) {
+      clearHoldRightTimer();
+      tpState = 'edge';
+      tpStartX = tpLastX = e.touches[0].clientX;
+      tpStartY = tpLastY = e.touches[0].clientY;
+      return;
+    }
 
     // 2-finger gesture: scroll (remote wheel) OR view-zoom/pan (client-side).
     // Decided in touchmove based on whether the distance between fingers
@@ -1119,6 +1203,14 @@ export function startSession({ host, ctx: context, deviceId, onExit }) {
     if (tpState === 'idle' || isHudInteractive(e.target)) return;
     e.preventDefault();
     e.stopPropagation();
+
+    if (tpState === 'three_finger') return;
+    if (tpState === 'edge') {
+      const t = e.touches[0];
+      if (t && t.clientY - tpStartY > EDGE_SWIPE_PX) { tpState = 'edge_done'; setHud(true); }
+      return;
+    }
+    if (tpState === 'edge_done') return;
 
     // Two-finger gesture. Classification on first significant motion:
     //   • fingers spread/pinch     → 'view'   (client-side zoom + pan of the
@@ -1238,6 +1330,15 @@ export function startSession({ host, ctx: context, deviceId, onExit }) {
     const heldFor = Date.now() - tpStartedAt;
 
     switch (tpState) {
+      case 'three_finger':
+        // A tap, not three fingers resting while something else happened.
+        if (heldFor <= THREE_TAP_MS) setHud(!hudShown);
+        tpState = 'idle';
+        break;
+      case 'edge':
+      case 'edge_done':
+        tpState = 'idle';
+        break;
       case 'pending_tap': {
         clearHoldRightTimer();
         if (heldFor <= TAP_MAX_MS) {
@@ -1375,9 +1476,16 @@ export function startSession({ host, ctx: context, deviceId, onExit }) {
   };
   const heldCodes = new Set();
   const onKey = (down) => (e) => {
-    if (!client) return;
     const t = e.target;
     if (t && t.closest && t.closest('input, textarea, select, [contenteditable]')) return;
+    // The controls' own shortcut is the page's, never the host's.
+    if (e.code === 'KeyH' && e.ctrlKey && e.altKey && e.shiftKey && !e.metaKey) {
+      e.preventDefault();
+      e.stopPropagation();
+      if (down && !e.repeat) setHud(!hudShown);
+      return;
+    }
+    if (!client) return;
     if (e.isComposing || e.keyCode === 229) return;
     const code = e.code;
     const keysym = CODE_KEYSYM[code] ?? (e.key && e.key.length === 1 ? e.key.codePointAt(0) : null);
@@ -1468,6 +1576,10 @@ export function startSession({ host, ctx: context, deviceId, onExit }) {
     const s = modState.get(name);
     chip.classList.toggle('on', s === 'locked');
     chip.classList.toggle('armed', s === 'armed');
+    // Armed (next key only) is "mixed"; locked is pressed.
+    chip.setAttribute('aria-pressed', s === 'locked' ? 'true' : s === 'armed' ? 'mixed' : 'false');
+    chip.title = s === 'locked' ? `${chip.textContent} locked — tap to release`
+      : s === 'armed' ? `${chip.textContent} for the next key — tap again to lock` : '';
   }
 
   root.querySelectorAll('.rs-mod').forEach((b) => {
@@ -1511,7 +1623,8 @@ export function startSession({ host, ctx: context, deviceId, onExit }) {
   root.querySelectorAll('button[data-fit]').forEach((b) => {
     b.onclick = () => {
       activeFit = b.dataset.fit;
-      root.querySelectorAll('button[data-fit]').forEach((x) => x.classList.toggle('on', x === b));
+      root.querySelectorAll('button[data-fit]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+      placeSegs();
       focusedMonitor = null;
       resetView();
       renderMonitorChips();
@@ -1592,15 +1705,23 @@ export function startSession({ host, ctx: context, deviceId, onExit }) {
   clipGet.onclick = () => client?.readClipboard?.();
 
   root.querySelector('#rd-exit').onclick = () => onExit?.();
-  root.querySelector('#rd-hide').onclick = () => {
-    hudTop.classList.add('hidden');
-    hudBottom.classList.add('hidden');
-    reveal.classList.add('show');
-  };
-  reveal.onclick = () => {
-    hudTop.classList.remove('hidden');
-    hudBottom.classList.remove('hidden');
-    reveal.classList.remove('show');
+  root.querySelector('#rd-hide').onclick = () => setHud(false);
+  reveal.onclick = () => setHud(true);
+  // A swipe down that starts on the handle is the same request as a tap on it.
+  let handleY = null;
+  reveal.addEventListener('touchstart', (e) => { handleY = e.touches[0]?.clientY ?? null; }, { passive: true });
+  reveal.addEventListener('touchmove', (e) => {
+    if (handleY != null && (e.touches[0]?.clientY ?? 0) - handleY > EDGE_SWIPE_PX) { handleY = null; setHud(true); }
+  }, { passive: true });
+
+  // F1–F12: a row of their own above the key row, not twelve more keys
+  // permanently on screen.
+  const fnBtn = root.querySelector('#rd-fn');
+  const fkeys = root.querySelector('#rd-fkeys');
+  fnBtn.onclick = () => {
+    fkeys.hidden = !fkeys.hidden;
+    fnBtn.setAttribute('aria-expanded', String(!fkeys.hidden));
+    fnBtn.classList.toggle('on', !fkeys.hidden);
   };
 
   const onViewportResize = () => {
@@ -1702,5 +1823,7 @@ export function startSession({ host, ctx: context, deviceId, onExit }) {
     tpState = 'idle';                 // or the next session inherits a gesture
     document.getElementById('rd-kbd-helper')?.remove();
     document.body.classList.remove('keyboard-open');
+    clearTimeout(settleTimer);
+    takeover(false);
   };
 }

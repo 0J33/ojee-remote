@@ -29,8 +29,10 @@
    memory anywhere; folders upload with their structure.
    ============================================================ */
 
+import { ic as ic3, ensureIcons, takeover, ask as askSheet, loadUi3 } from './ui3.js';
+
 const MAX_PARALLEL = 2;
-const PHONE = '(max-width: 720px)';
+const PHONE = '(max-width: 699px)';
 
 const fmtSize = (n) => {
   if (!n) return '0 B';
@@ -109,8 +111,10 @@ export function startFiles({ host, ctx, deviceId, deviceName, onExit }) {
   const dev = encodeURIComponent(deviceId);
   const api = `${ctx.base}/api/devices/${dev}/fs`;
   const esc = ctx.esc;
-  const ic = (name, cls = 'ic') => ctx.icon(name, cls);
+  const ic = (name, cls = '') => ic3(name, cls);
   const phone = window.matchMedia(PHONE);
+  ensureIcons();
+  loadUi3(ctx.base);             // warm: the first sheet should not wait on an import
 
   let cwd = null;
   let entries = [];
@@ -134,73 +138,78 @@ export function startFiles({ host, ctx, deviceId, deviceName, onExit }) {
   let trOpen = true;
 
   host.innerHTML = `
-    <section class="fs">
-      <header class="fs-top">
-        <button class="iconbtn" data-act="exit" title="Back to devices" aria-label="Back to devices">${ic('i-back')}</button>
-        <div class="fs-where">
-          <span class="fs-dev">${esc(deviceName || deviceId)} · files</span>
-          <nav class="fs-crumbs" aria-label="Path"></nav>
+    <section class="rx fs">
+      <header class="rx-head">
+        <button type="button" class="ib" data-act="exit" title="Back" aria-label="Back">${ic('i-back', 'l')}</button>
+        <div class="rx-title">
+          <span class="rx-name"><b>${esc(deviceName || deviceId)}</b><span>Files</span></span>
+          <span class="rx-sub fs-count" aria-live="polite"></span>
+        </div>
+        <div class="rx-acts">
+          <button type="button" class="ib" data-act="refresh" title="Refresh" aria-label="Refresh">${ic('i-refresh', 'l')}</button>
         </div>
       </header>
       <div class="fs-tools">
         <span class="fs-nav">
-          <button class="iconbtn" data-act="up" title="Up one folder (Backspace)" aria-label="Up one folder">${ic('i-up')}</button>
-          <button class="iconbtn" data-act="home" title="Home folder" aria-label="Home folder">${ic('i-house')}</button>
-          <button class="iconbtn" data-act="refresh" title="Refresh" aria-label="Refresh">${ic('i-refresh')}</button>
+          <button type="button" class="ib" data-act="up" title="Up one folder (Backspace)" aria-label="Up one folder">${ic('i-up')}</button>
+          <button type="button" class="ib" data-act="home" title="Home folder" aria-label="Home folder">${ic('i-house')}</button>
         </span>
+        <nav class="fs-crumbs" aria-label="Path"></nav>
         <label class="fs-search">
           ${ic('i-search')}
-          <input class="input fs-search-input" type="search" placeholder="Filter" aria-label="Filter this folder" />
+          <input class="input fs-search-input" type="search" placeholder="Filter this folder" aria-label="Filter this folder"
+                 enterkeyhint="search" autocapitalize="off" autocorrect="off" spellcheck="false" />
         </label>
         <span class="fs-make">
-          <button class="btn btn--ghost btn--sm fs-sortbtn" data-act="sortmenu" title="Sort" aria-label="Sort">${ic('i-sort')}<span class="fs-lbl">Sort</span></button>
-          <button class="btn btn--ghost btn--sm" data-act="mkdir" title="New folder" aria-label="New folder">${ic('i-folderAdd')}<span class="fs-lbl">New folder</span></button>
-          <button class="btn btn--ghost btn--sm" data-act="upload-dir" title="Upload a folder" aria-label="Upload a folder">${ic('i-folderUp')}<span class="fs-lbl">Upload folder</span></button>
-          <button class="btn btn--sm fs-upbtn" data-act="upload" title="Upload files" aria-label="Upload files">${ic('i-upload')}<span>Upload</span></button>
+          <button type="button" class="ib fs-sortbtn" data-act="sortmenu" title="Sort" aria-label="Sort" aria-haspopup="menu">${ic('i-sort')}</button>
+          <button type="button" class="ib" data-act="mkdir" title="New folder" aria-label="New folder">${ic('i-folderAdd')}</button>
+          <button type="button" class="ib" data-act="upload-dir" title="Upload a folder" aria-label="Upload a folder">${ic('i-folderUp')}</button>
+          <button type="button" class="btn pri fs-upbtn" data-act="upload" title="Upload files">${ic('i-upload')}<span>Upload</span></button>
         </span>
       </div>
       <div class="fs-clipbar" hidden>
+        <span class="dot" aria-hidden="true"></span>
         <span class="fs-clip-txt"></span>
-        <button class="btn btn--sm" data-act="paste">${ic('i-paste')}<span>Paste here</span></button>
-        <button class="iconbtn" data-act="clip-cancel" title="Cancel" aria-label="Cancel move or copy">${ic('i-close')}</button>
+        <button type="button" class="btn sm pri" data-act="paste">${ic('i-paste', 's')}<span>Paste here</span></button>
+        <button type="button" class="ib sm" data-act="clip-cancel" title="Cancel" aria-label="Cancel move or copy">${ic('i-x')}</button>
       </div>
       <div class="fs-listwrap">
         <div class="fs-row fs-listhead" role="row">
           <span class="fs-check"><input type="checkbox" data-act="all" aria-label="Select everything in this folder" /></span>
-          <button class="fs-sort" data-sort="name">Name</button>
-          <button class="fs-sort" data-sort="mtime">Modified</button>
-          <button class="fs-sort fs-sort--r" data-sort="size">Size</button>
-          <span class="fs-count"></span>
+          <button type="button" class="fs-sort" data-sort="name">Name</button>
+          <button type="button" class="fs-sort" data-sort="mtime">Modified</button>
+          <button type="button" class="fs-sort fs-sort--r" data-sort="size">Size</button>
+          <span></span>
         </div>
         <div class="fs-list" tabindex="0" role="grid" aria-label="Folder contents"></div>
-        <div class="fs-drop" hidden><span>${ic('i-upload', 'ic ic--xl')}Drop to upload into this folder</span></div>
-      </div>
-      <div class="fs-selbar" hidden>
-        <button class="iconbtn" data-act="clear" title="Clear selection (Esc)" aria-label="Clear selection">${ic('i-close')}</button>
-        <span class="fs-selcount"></span>
-        <span class="fs-selacts">
-          <button class="btn btn--ghost btn--sm" data-act="download" title="Download" aria-label="Download">${ic('i-download')}<span class="fs-lbl">Download</span></button>
-          <button class="btn btn--ghost btn--sm" data-act="cut" title="Move to another folder" aria-label="Move">${ic('i-move')}<span class="fs-lbl">Move</span></button>
-          <button class="btn btn--ghost btn--sm" data-act="copy" title="Copy to another folder" aria-label="Copy">${ic('i-copy')}<span class="fs-lbl">Copy</span></button>
-          <button class="btn btn--ghost btn--sm" data-act="rename" title="Rename (F2)" aria-label="Rename">${ic('i-edit')}<span class="fs-lbl">Rename</span></button>
-          <button class="btn btn--danger btn--sm" data-act="delete" title="Delete (Del)" aria-label="Delete">${ic('i-trash')}<span class="fs-lbl">Delete</span></button>
-        </span>
+        <div class="fs-drop" hidden><span>${ic('i-upload', 'xl')}Drop to upload into this folder</span></div>
       </div>
       <div class="fs-transfers" hidden>
         <div class="fs-tr-head">
-          <button class="fs-tr-toggle" data-act="tr-toggle" aria-expanded="true">
-            ${ic('i-show')}<span class="fs-tr-title">Transfers</span><span class="fs-tr-sum"></span>
+          <button type="button" class="fs-tr-toggle" data-act="tr-toggle" aria-expanded="true">
+            ${ic('i-chevdown')}<span class="fs-tr-title">Transfers</span><span class="fs-tr-sum"></span>
           </button>
           <span class="fs-bar fs-tr-total"><span class="fs-fill"></span></span>
-          <button class="btn btn--ghost btn--sm" data-act="tr-clear">Clear done</button>
+          <button type="button" class="btn sm ghost" data-act="tr-clear">Clear done</button>
         </div>
         <div class="fs-tr-list"></div>
       </div>
-      <div class="fs-scrim" hidden></div>
+      <div class="fs-selbar" hidden>
+        <button type="button" class="ib" data-act="clear" title="Clear selection (Esc)" aria-label="Clear selection">${ic('i-x')}</button>
+        <span class="fs-selcount"></span>
+        <span class="fs-selacts">
+          <button type="button" class="btn ghost" data-act="download" title="Download" aria-label="Download">${ic('i-download')}<span class="fs-lbl">Download</span></button>
+          <button type="button" class="btn ghost" data-act="cut" title="Move to another folder" aria-label="Move">${ic('i-move')}<span class="fs-lbl">Move</span></button>
+          <button type="button" class="btn ghost" data-act="copy" title="Copy to another folder" aria-label="Copy">${ic('i-copy')}<span class="fs-lbl">Copy</span></button>
+          <button type="button" class="btn ghost" data-act="rename" title="Rename (F2)" aria-label="Rename">${ic('i-edit')}<span class="fs-lbl">Rename</span></button>
+          <button type="button" class="btn ghost danger" data-act="delete" title="Delete (Del)" aria-label="Delete">${ic('i-trash')}<span class="fs-lbl">Delete</span></button>
+        </span>
+      </div>
       <div class="fs-menu" role="menu" hidden></div>
       <input type="file" class="fs-file" multiple hidden />
       <input type="file" class="fs-dir" webkitdirectory multiple hidden />
     </section>`;
+  takeover(true);
 
   const $ = (s) => host.querySelector(s);
   // Listeners go on the view's own element, not on `host`: host is the
@@ -218,7 +227,6 @@ export function startFiles({ host, ctx, deviceId, deviceName, onExit }) {
   const trSum = $('.fs-tr-sum');
   const trTotal = $('.fs-tr-total .fs-fill');
   const menuEl = $('.fs-menu');
-  const scrim = $('.fs-scrim');
   const fileInput = $('.fs-file');
   const dirInput = $('.fs-dir');
   const searchEl = $('.fs-search-input');
@@ -272,30 +280,31 @@ export function startFiles({ host, ctx, deviceId, deviceName, onExit }) {
 
   /* ── dialogs ──────────────────────────────────────────────────────── */
 
-  /** A one-field prompt on the console's modal. Resolves the text or null. */
+  /** A one-field prompt in a sheet. Resolves the text or null. */
   async function ask({ title, label, value = '', ok = 'Save', select = null }) {
     const body = document.createElement('div');
-    body.className = 'fs-ask';
+    body.className = 'field fs-ask';
     body.innerHTML = `<label class="fs-ask-label" for="fs-ask-in">${esc(label)}</label>
-      <input id="fs-ask-in" class="input fs-ask-input" autocomplete="off" autocapitalize="off" spellcheck="false" />
-      <span class="fs-ask-err" role="alert"></span>`;
+      <input id="fs-ask-in" class="input fs-ask-input" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done" />`;
     const input = body.querySelector('input');
     input.value = value;
-    const p = ctx.modal({
+    const r = await askSheet(ctx, {
       title, body,
-      actions: [{ label: 'Cancel', value: null, variant: 'ghost' }, { label: ok, value: 'ok' }],
+      actions: [{ label: 'Cancel', value: null, variant: 'ghost' }, { label: ok, value: 'ok', variant: 'primary' }],
+      onOpen: (sheet) => {
+        // Enter submits: the buttons live in the footer.
+        input.addEventListener('keydown', (e) => {
+          if (e.key !== 'Enter') return;
+          e.preventDefault();
+          if (sheet) sheet.close('ok');
+          else [...(body.closest('.modal')?.querySelectorAll('.modal-foot button') || [])].pop()?.click();
+        });
+        requestAnimationFrame(() => {
+          input.focus({ preventScroll: true });
+          if (select) input.setSelectionRange(select[0], select[1]); else input.select();
+        });
+      },
     });
-    // Enter submits: the modal's own buttons live in its footer.
-    input.addEventListener('keydown', (e) => {
-      if (e.key !== 'Enter') return;
-      e.preventDefault();
-      [...(body.closest('.modal')?.querySelectorAll('.modal-foot button') || [])].pop()?.click();
-    });
-    requestAnimationFrame(() => {
-      input.focus();
-      if (select) input.setSelectionRange(select[0], select[1]); else input.select();
-    });
-    const r = await p;
     return r === 'ok' ? input.value.trim() : null;
   }
 
@@ -395,9 +404,9 @@ export function startFiles({ host, ctx, deviceId, deviceName, onExit }) {
     if (clash.length) {
       const list = clash.slice(0, 6).map((n) => `<li>${esc(n)}</li>`).join('');
       const more = clash.length > 6 ? `<li>…and ${clash.length - 6} more</li>` : '';
-      const choice = await ctx.modal({
+      const choice = await askSheet(ctx, {
         title: clash.length === 1 ? 'Already here' : `${clash.length} already here`,
-        body: `<p class="fs-ask-p">${clash.length === 1 ? 'This name exists' : 'These names exist'} in <b>${esc(here)}</b>.
+        body: `<p>${clash.length === 1 ? 'This name exists' : 'These names exist'} in <b class="fs-path">${esc(here)}</b>.
           Replace overwrites; a folder is merged into, file by file.</p><ul class="fs-ask-list">${list}${more}</ul>`,
         actions: [
           { label: 'Cancel', value: null, variant: 'ghost' },
@@ -534,12 +543,12 @@ export function startFiles({ host, ctx, deviceId, deviceName, onExit }) {
     const dirs = names.filter((n) => entries.find((x) => x.name === n)?.type === 'dir');
     const what = names.length === 1 ? `<b>${esc(names[0])}</b>` : `<b>${names.length} items</b>`;
     const warn = dirs.length
-      ? `<p class="fs-ask-p fs-ask-warn">${dirs.length === 1 && names.length === 1 ? 'It is a folder' : `${dirs.length} of them ${dirs.length === 1 ? 'is a folder' : 'are folders'}`} — everything inside goes too.</p>`
+      ? `<p class="fs-ask-warn">${dirs.length === 1 && names.length === 1 ? 'It is a folder' : `${dirs.length} of them ${dirs.length === 1 ? 'is a folder' : 'are folders'}`} — everything inside goes too.</p>`
       : '';
-    const ok = await ctx.modal({
-      title: 'Delete',
-      body: `<p class="fs-ask-p">Delete ${what} from ${esc(cwd)} on ${esc(deviceName || deviceId)}?</p>${warn}
-        <p class="fs-ask-p">There is no bin — this cannot be undone.</p>`,
+    const ok = await askSheet(ctx, {
+      title: names.length === 1 ? 'Delete this?' : `Delete ${names.length} items?`,
+      body: `<p>Delete ${what} from <span class="fs-path">${esc(cwd)}</span> on ${esc(deviceName || deviceId)}?</p>${warn}
+        <p>There is no bin — this cannot be undone.</p>`,
       actions: [{ label: 'Cancel', value: null, variant: 'ghost' }, { label: 'Delete', value: 'ok', variant: 'danger' }],
     });
     if (ok !== 'ok') return;
@@ -603,32 +612,49 @@ export function startFiles({ host, ctx, deviceId, deviceName, onExit }) {
 
   let menuFor = null;
 
-  function openMenu(btn, items) {
-    menuEl.innerHTML = items.map((it) => (it === '-' ? '<span class="fs-menu-sep" role="separator"></span>' : `
-      <button class="fs-menu-item${it.warn ? ' fs-menu-item--warn' : ''}${it.on ? ' is-on' : ''}" role="menuitem" data-menu="${it.id}">
+  const menuItems = (items) => items.map((it) => (it === '-' ? '<span class="fs-menu-sep" role="separator"></span>' : `
+      <button type="button" class="fs-menu-item${it.warn ? ' fs-menu-item--warn' : ''}${it.on ? ' is-on' : ''}" role="menuitem" data-menu="${it.id}">
         ${ic(it.icon)}<span>${esc(it.label)}</span>${it.hint ? `<span class="fs-menu-hint">${esc(it.hint)}</span>` : ''}
       </button>`)).join('');
-    menuEl.hidden = false;
-    const sheet = phone.matches;
-    menuEl.classList.toggle('fs-menu--sheet', sheet);
-    scrim.hidden = !sheet;
-    if (sheet) {
-      menuEl.style.left = ''; menuEl.style.top = '';
-    } else {
-      const r = btn.getBoundingClientRect();
-      const m = menuEl.getBoundingClientRect();
-      const left = Math.max(8, Math.min(r.right - m.width, window.innerWidth - m.width - 8));
-      const below = r.bottom + 4 + m.height < window.innerHeight - 8;
-      menuEl.style.left = `${left}px`;
-      menuEl.style.top = `${below ? r.bottom + 4 : Math.max(8, r.top - m.height - 4)}px`;
+
+  /**
+   * A popover by the button on a desktop; on a phone, a bottom sheet (the
+   * design system's, so it drags to close like every other one) in thumb
+   * reach.
+   */
+  async function openMenu(btn, items, title = '') {
+    const u = phone.matches ? await loadUi3(ctx.base) : null;
+    if (u?.openSheet) {
+      const m = menuFor;
+      const body = document.createElement('div');
+      body.className = 'fs-menu fs-menu--sheet';
+      body.setAttribute('role', 'menu');
+      body.innerHTML = menuItems(items);
+      const sheet = u.openSheet({ title, body, flush: true });
+      sheet.el.classList.add('rx-sheet');
+      body.addEventListener('click', (e) => {
+        const mi = e.target.closest('[data-menu]');
+        if (mi) sheet.close(mi.dataset.menu);
+      });
+      const id = await sheet.done;
+      if (id) menuPick(id, m);
+      return;
     }
+    menuEl.innerHTML = menuItems(items);
+    menuEl.hidden = false;
+    const r = btn.getBoundingClientRect();
+    const m = menuEl.getBoundingClientRect();
+    const left = Math.max(8, Math.min(r.right - m.width, window.innerWidth - m.width - 8));
+    const below = r.bottom + 4 + m.height < window.innerHeight - 8;
+    menuEl.style.transformOrigin = `${r.right - left}px ${below ? 0 : m.height}px`;
+    menuEl.style.left = `${left}px`;
+    menuEl.style.top = `${below ? r.bottom + 4 : Math.max(8, r.top - m.height - 4)}px`;
     menuEl.querySelector('button')?.focus({ preventScroll: true });
   }
 
   function closeMenu() {
     if (menuEl.hidden) return;
     menuEl.hidden = true;
-    scrim.hidden = true;
     menuFor = null;
   }
 
@@ -649,7 +675,7 @@ export function startFiles({ host, ctx, deviceId, deviceName, onExit }) {
       { id: 'select', icon: 'i-check', label: selected.has(name) ? 'Deselect' : 'Select' },
       '-',
       { id: 'delete', icon: 'i-trash', label: 'Delete', warn: true },
-    ]);
+    ], name);
   }
 
   function sortMenu(btn) {
@@ -659,11 +685,10 @@ export function startFiles({ host, ctx, deviceId, deviceName, onExit }) {
       { id: 'sort:name', icon: 'i-sort', label: 'Name', hint: arrow('name'), on: sortKey === 'name' },
       { id: 'sort:mtime', icon: 'i-sort', label: 'Modified', hint: arrow('mtime'), on: sortKey === 'mtime' },
       { id: 'sort:size', icon: 'i-sort', label: 'Size', hint: arrow('size'), on: sortKey === 'size' },
-    ]);
+    ], 'Sort by');
   }
 
-  function menuPick(id) {
-    const m = menuFor;
+  function menuPick(id, m = menuFor) {
     closeMenu();
     if (!m) return;
     if (m.kind === 'sort') return setSort(id.split(':')[1]);
@@ -737,8 +762,8 @@ export function startFiles({ host, ctx, deviceId, deviceName, onExit }) {
         <span class="fs-when">${fmtWhen(e.mtime)}</span>
         <span class="fs-size">${e.type === 'file' ? fmtSize(e.size) : ''}</span>
         <span class="fs-racts">
-          <button class="fs-ra fs-ra--dl" data-row="download" title="${isDir ? 'Download as .tar' : 'Download'}" aria-label="Download ${esc(e.name)}">${ic('i-download')}</button>
-          <button class="fs-ra" data-row="menu" title="More" aria-label="More actions for ${esc(e.name)}" aria-haspopup="menu">${ic('i-more')}</button>
+          <button type="button" class="fs-ra fs-ra--dl" data-row="download" title="${isDir ? 'Download as .tar' : 'Download'}" aria-label="Download ${esc(e.name)}">${ic('i-download')}</button>
+          <button type="button" class="fs-ra" data-row="menu" title="More" aria-label="More actions for ${esc(e.name)}" aria-haspopup="menu">${ic('i-more')}</button>
         </span>
       </div>`;
   }
@@ -755,24 +780,28 @@ export function startFiles({ host, ctx, deviceId, deviceName, onExit }) {
     listEl.classList.toggle('is-busy', busy);
 
     if (failed && cwd == null) {
-      listEl.innerHTML = `<div class="empty fs-empty">${ic('i-warn', 'ic ic--xl')}
-        <b>Cannot list files</b><span>${esc(failed)}</span>
-        <button class="btn btn--ghost btn--sm" data-act="refresh">Try again</button></div>`;
+      listEl.innerHTML = `<div class="empty fs-empty">${ic('i-warn', 'xl')}
+        <b>Cannot list files</b><p>${esc(failed)}</p>
+        <button type="button" class="btn" data-act="refresh">Try again</button></div>`;
       countEl.textContent = '';
       paintSelection();
       return;
     }
     if (cwd == null) {
-      listEl.innerHTML = `<div class="empty fs-empty"><b>Loading</b><span>Opening ${esc(deviceName || deviceId)} over SFTP…</span></div>`;
+      // The shape of a listing while SFTP connects (a second or two over a
+      // tailnet): rows, not a word in the middle of an empty box.
+      listEl.innerHTML = `<div class="fs-skel" aria-label="Opening ${esc(deviceName || deviceId)} over SFTP…" role="status">${
+        Array.from({ length: 8 }, (_, i) => `<div class="fs-row fs-skel-row"><span></span><span class="sk" style="width:${[46, 62, 38, 55, 70, 42, 58, 35][i]}%"></span><span class="sk fs-when"></span><span class="sk fs-size"></span><span></span></div>`).join('')}</div>`;
+      countEl.textContent = 'connecting…';
       return;
     }
     const rows = visible();
     const n = rows.length;
     countEl.textContent = `${n} item${n === 1 ? '' : 's'}${filter ? ` of ${entries.length}` : ''}`;
     if (!rows.length) {
-      listEl.innerHTML = `<div class="empty fs-empty">${ic('i-folder', 'ic ic--xl')}
+      listEl.innerHTML = `<div class="empty fs-empty">${ic(filter ? 'i-search' : 'i-folder', 'xl')}
         <b>${filter ? 'Nothing matches' : 'Empty folder'}</b>
-        <span>${filter ? 'No name in this folder contains what you typed.' : phone.matches ? 'Tap Upload to put files here.' : 'Drop files or folders here, or use Upload.'}</span></div>`;
+        <p>${filter ? 'No name in this folder contains what you typed.' : phone.matches ? 'Tap Upload to put files here.' : 'Drop files or folders here, or use Upload.'}</p></div>`;
     } else {
       listEl.innerHTML = rows.map(rowHtml).join('');
     }
@@ -816,7 +845,7 @@ export function startFiles({ host, ctx, deviceId, deviceName, onExit }) {
     if (!clip) return;
     const what = clip.names.length === 1 ? clip.names[0] : `${clip.names.length} items`;
     const verb = clip.mode === 'move' ? 'Moving' : 'Copying';
-    $('.fs-clip-txt').innerHTML = `<b>${verb} ${esc(what)}</b> <span class="fs-clip-from">from ${esc(clip.dir)} — open the destination, then paste</span>`;
+    $('.fs-clip-txt').innerHTML = `<b>${verb} ${esc(what)}</b> <span class="fs-clip-from">from ${esc(clip.dir)} · open the destination, then paste</span>`;
     $('[data-act="paste"] span').textContent = clip.mode === 'move' ? 'Move here' : 'Paste here';
     for (const row of listEl.querySelectorAll('.fs-item')) {
       row.classList.toggle('is-cut', clip.mode === 'move' && clip.dir === cwd && clip.names.includes(row.dataset.name));
@@ -850,7 +879,7 @@ export function startFiles({ host, ctx, deviceId, deviceName, onExit }) {
       ? `${act.length} uploading · ${fmtSize(done)} of ${fmtSize(bytes)}${rate ? ` · ${fmtSize(rate)}/s` : ''}`
       : [[count('done'), 'uploaded'], [failedN, 'failed'], [count('cancelled'), 'cancelled']]
         .filter(([k]) => k).map(([k, w]) => `${k} ${w}`).join(' · ');
-    trTotal.style.width = `${bytes ? Math.round((done / bytes) * 100) : act.length || !count('done') ? 0 : 100}%`;
+    trTotal.style.transform = `scaleX(${bytes ? done / bytes : act.length || !count('done') ? 0 : 1})`;
     trTotal.classList.toggle('fs-fill--err', !act.length && failedN > 0);
 
     const keep = new Set(transfers.map((t) => t.id));
@@ -862,7 +891,7 @@ export function startFiles({ host, ctx, deviceId, deviceName, onExit }) {
         el.className = 'fs-tr';
         el.dataset.id = t.id;
         el.innerHTML = `
-          <span class="fs-tr-ic" aria-hidden="true">${ic('i-upload')}</span>
+          <span class="fs-tr-ic" aria-hidden="true">${ic('i-upload', 's')}</span>
           <span class="fs-tr-name"><span class="fs-tr-file">${esc(t.name)}</span><span class="fs-tr-dest">${esc(parentOf(t.dest))}</span></span>
           <span class="fs-tr-state"></span>
           <span class="fs-tr-btns"></span>
@@ -880,14 +909,14 @@ export function startFiles({ host, ctx, deviceId, deviceName, onExit }) {
         el.dataset.state = t.state;
         el.className = `fs-tr fs-tr--${t.state}`;
         el.querySelector('.fs-tr-btns').innerHTML = t.state === 'queued' || t.state === 'running'
-          ? `<button class="iconbtn" data-cancel="${t.id}" title="Cancel" aria-label="Cancel ${esc(t.name)}">${ic('i-close')}</button>`
+          ? `<button type="button" class="ib sm" data-cancel="${t.id}" title="Cancel" aria-label="Cancel ${esc(t.name)}">${ic('i-close')}</button>`
           : t.state === 'error' || t.state === 'cancelled'
-            ? `<button class="iconbtn" data-retry="${t.id}" title="Try again" aria-label="Retry ${esc(t.name)}">${ic('i-refresh')}</button>`
+            ? `<button type="button" class="ib sm" data-retry="${t.id}" title="Try again" aria-label="Retry ${esc(t.name)}">${ic('i-refresh')}</button>`
             : '';
       }
       el.querySelector('.fs-tr-state').textContent = label;
       el.querySelector('.fs-tr-state').title = label;
-      el.querySelector('.fs-tr-bar .fs-fill').style.width = `${pct}%`;
+      el.querySelector('.fs-tr-bar .fs-fill').style.transform = `scaleX(${pct / 100})`;
     }
   }
 
@@ -899,7 +928,6 @@ export function startFiles({ host, ctx, deviceId, deviceName, onExit }) {
   view.addEventListener('click', async (e) => {
     const mi = e.target.closest('[data-menu]');
     if (mi) return menuPick(mi.dataset.menu);
-    if (e.target === scrim) return closeMenu();
     if (!menuEl.hidden && !e.target.closest('.fs-menu')) closeMenu();
 
     const cd = e.target.closest('[data-cd]');
@@ -1080,7 +1108,7 @@ export function startFiles({ host, ctx, deviceId, deviceName, onExit }) {
   // Keys that a file list is expected to answer — but not while typing.
   const onKey = (e) => {
     if (disposed) return;
-    if (document.querySelector('.modal-backdrop')) return;
+    if (document.querySelector('.modal-backdrop, .sheet.on')) return;
     if (!menuEl.hidden) { if (e.key === 'Escape') { e.preventDefault(); closeMenu(); } return; }
     const typing = e.target.closest?.('input, textarea, [contenteditable]') && e.target.type !== 'checkbox';
     if (typing) {
@@ -1128,9 +1156,9 @@ export function startFiles({ host, ctx, deviceId, deviceName, onExit }) {
   async function leave() {
     const n = active().length;
     if (n) {
-      const ok = await ctx.modal({
+      const ok = await askSheet(ctx, {
         title: 'Uploads running',
-        body: `<p class="fs-ask-p">${n} upload${n === 1 ? ' is' : 's are'} still going. Leaving cancels ${n === 1 ? 'it' : 'them'}.</p>`,
+        body: `<p>${n} upload${n === 1 ? ' is' : 's are'} still going. Leaving cancels ${n === 1 ? 'it' : 'them'}.</p>`,
         actions: [{ label: 'Stay', value: null, variant: 'ghost' }, { label: 'Leave and cancel', value: 'ok', variant: 'danger' }],
       });
       if (ok !== 'ok') return;
@@ -1152,5 +1180,6 @@ export function startFiles({ host, ctx, deviceId, deviceName, onExit }) {
     document.removeEventListener('keydown', onKey);
     window.removeEventListener('resize', onResize);
     window.removeEventListener('beforeunload', onUnload);
+    takeover(false);
   };
 }

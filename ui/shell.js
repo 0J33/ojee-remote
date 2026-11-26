@@ -12,12 +12,22 @@
 
      the key row   Esc, Tab, arrows, Ctrl. A terminal without
                    Ctrl-C on a touchscreen is a read-only log.
+                   It sits at the bottom, on the keyboard's
+                   edge, and is shown by default on a touch
+                   screen. Ctrl latches: tap it, then a letter.
      ⌨             raises the OS keyboard.
+
+   Full screen like the Screen page. On a phone the frame follows
+   the VISUAL viewport, so when the keyboard opens the terminal
+   shrinks to the space above it (iOS only shrinks the visual
+   viewport) instead of the prompt vanishing under the keys.
 
    xterm.js is a UMD bundle, so it is loaded as a classic script
    from /vendor rather than imported. That keeps the module a
    plain ES module with no build step.
    ============================================================ */
+
+import { ic, ensureIcons, takeover } from './ui3.js';
 
 let loading = null;
 
@@ -46,21 +56,25 @@ function loadXterm(base) {
   return loading;
 }
 
-/** The console's palette, read live so the terminal follows the theme. */
+/**
+ * ojee-ui3's terminal surface, which is dark in both themes. (This read
+ * --bg-1 and --ink before, names ojee-ui3 does not have or flips: in the light
+ * theme that drew near-black text on a black ground.) The cursor is the
+ * dark-theme cyan in either theme: the light theme's teal disappears on black.
+ */
 function themeFromCss() {
   const v = (n, dflt) => getComputedStyle(document.documentElement).getPropertyValue(n).trim() || dflt;
   return {
-    background: v('--bg-1', '#000000'),
-    foreground: v('--ink', '#ffffff'),
-    cursor: v('--accent', '#ffffff'),
-    cursorAccent: v('--bg-1', '#000000'),
-    // Not --accent-08: on a white accent that is an 8% wash and a selection
-    // nobody can see. A fixed grey that reads on the black ground.
-    selectionBackground: 'rgba(255,255,255,0.28)',
+    background: v('--term', '#0c0c0d'),
+    foreground: v('--term-fg', '#d8d8dc'),
+    cursor: '#2fd8ee',
+    cursorAccent: v('--term', '#0c0c0d'),
+    selectionBackground: 'rgba(47, 216, 238, 0.28)',
   };
 }
 
 const KEYS = [
+  ['Ctrl', null],
   ['Esc', '\x1b'], ['Tab', '\t'], ['↑', '\x1b[A'], ['↓', '\x1b[B'],
   ['←', '\x1b[D'], ['→', '\x1b[C'], ['Home', '\x1b[H'], ['End', '\x1b[F'],
   ['PgUp', '\x1b[5~'], ['PgDn', '\x1b[6~'], ['^C', '\x03'], ['^D', '\x04'],
@@ -76,7 +90,7 @@ const KEYS = [
  * @param {Function} o.onExit       back to the chooser
  * @returns {Function} teardown
  */
-/** Connection state → the status dot's colour, as the Screen view uses it. */
+/** Connection state → the status dot's colour, as the Screen page uses it. */
 const KIND = {
   connecting: 'info', reconnecting: 'info',
   connected: 'ok', ready: 'ok',
@@ -85,48 +99,79 @@ const KIND = {
 };
 
 export function startShell({ host, ctx, deviceId, deviceName, onExit }) {
+  ensureIcons();
+  const touch = window.matchMedia('(pointer: coarse)').matches;
   host.innerHTML = `
-    <section class="sh">
-      <header class="rd-bar sh-bar">
-        <button class="rs-icon" data-act="exit" title="Back to devices" aria-label="Back to devices">
-          ${ctx.icon('i-back', 'ic')}
-        </button>
-        <div class="rd-status sh-state" data-kind="info">
-          <b class="rd-state-label">connecting</b>
-          <span class="rd-state-detail sh-name">${ctx.esc(deviceName || deviceId)}</span>
+    <section class="rx rsh">
+      <header class="rx-head">
+        <button type="button" class="ib" data-act="exit" title="Back" aria-label="Back">${ic('i-back', 'l')}</button>
+        <div class="rx-title">
+          <span class="rx-name"><b>${ctx.esc(deviceName || deviceId)}</b><span>Shell</span></span>
+          <span class="st rx-state" data-kind="info"><span class="dot live"></span><span class="sh-state-t">connecting</span></span>
         </div>
-        <div class="rd-controls">
-          <button class="rs-chip" data-act="keys" title="Special keys">Keys</button>
-          <button class="rs-icon" data-act="kbd" title="Show keyboard" aria-label="Show keyboard">
-            ${ctx.icon('i-keyboard', 'ic')}
-          </button>
-          <button class="rs-chip" data-act="reconnect" title="Reconnect">Reconnect</button>
+        <div class="rx-acts">
+          <button type="button" class="ib" data-act="keys" aria-pressed="${touch}" title="Special keys" aria-label="Special keys">${ic('i-command', 'l')}</button>
+          ${touch ? `<button type="button" class="ib" data-act="kbd" title="Show keyboard" aria-label="Show keyboard">${ic('i-keyboard', 'l')}</button>` : ''}
+          <button type="button" class="ib" data-act="reconnect" title="Reconnect" aria-label="Reconnect">${ic('i-refresh', 'l')}</button>
         </div>
       </header>
-      <div class="sh-keys rs-chips" hidden>
-        ${KEYS.map(([label], i) => `<button class="rs-chip" data-key="${i}">${ctx.esc(label)}</button>`).join('')}
-      </div>
       <div class="sh-term"></div>
+      <div class="keys sh-keys" role="group" aria-label="Special keys"${touch ? '' : ' hidden'}>
+        ${KEYS.map(([label, seq], i) => `<button type="button" class="key${seq == null ? ' sh-ctrl' : ''}" data-key="${i}"${seq == null ? ' aria-pressed="false" title="Ctrl for the next key"' : ''}>${ctx.esc(label)}</button>`).join('')}
+      </div>
     </section>`;
+  takeover(true);
 
   const $ = (sel) => host.querySelector(sel);
-  const stateEl = $('.sh-state');
+  const view = $('.rsh');
+  const stateEl = $('.rx-state');
   const termEl = $('.sh-term');
   const keysEl = $('.sh-keys');
+  const ctrlEl = $('.sh-ctrl');
 
   let term = null;
   let fit = null;
   let ws = null;
   let disposed = false;
   let ro = null;
+  let ctrl = false;               // the latched Ctrl of the key row
+
+  const setCtrl = (on) => {
+    ctrl = on;
+    ctrlEl.classList.toggle('on', on);
+    ctrlEl.setAttribute('aria-pressed', String(on));
+  };
 
   const setState = (state, detail) => {
     if (!stateEl) return;
+    const kind = KIND[state] || 'info';
     stateEl.dataset.state = state;
-    stateEl.dataset.kind = KIND[state] || 'info';
-    stateEl.querySelector('.rd-state-label').textContent = state;
-    stateEl.querySelector('.rd-state-detail').textContent = detail || deviceName || deviceId;
+    stateEl.dataset.kind = kind;
+    stateEl.querySelector('.dot').classList.toggle('live', kind === 'info');
+    stateEl.querySelector('.sh-state-t').textContent = detail ? `${state} · ${detail}` : state;
   };
+
+  // ── the keyboard (phones) ───────────────────────────────────────────
+  // iOS leaves the layout viewport alone when its keyboard opens and shrinks
+  // only the visual one; the frame follows the visual viewport while the
+  // keyboard is up. Where the browser resizes the layout instead (Android with
+  // interactive-widget=resizes-content) the difference is zero and nothing is
+  // overridden.
+  const vv = window.visualViewport;
+  const onViewport = () => {
+    if (!vv || disposed) return;
+    const open = window.innerHeight - vv.height > 80;
+    view.classList.toggle('kbd-open', open);
+    if (open) {
+      view.style.setProperty('--rx-h', `${Math.round(vv.height)}px`);
+      view.style.setProperty('--rx-top', `${Math.round(vv.offsetTop)}px`);
+    } else {
+      view.style.removeProperty('--rx-h');
+      view.style.removeProperty('--rx-top');
+    }
+  };
+  vv?.addEventListener('resize', onViewport);
+  vv?.addEventListener('scroll', onViewport);
 
   const sendSize = () => {
     if (!term || ws?.readyState !== WebSocket.OPEN) return;
@@ -165,7 +210,7 @@ export function startShell({ host, ctx, deviceId, deviceName, onExit }) {
       // worth shouting about.
       if (stateEl.dataset.state !== 'closed' && stateEl.dataset.state !== 'error') {
         setState('disconnected');
-        term.writeln('\r\n\x1b[33mdisconnected — press Reconnect\x1b[0m');
+        term.writeln('\r\n\x1b[33mdisconnected — Reconnect is at the top right\x1b[0m');
       }
     };
     ws.onerror = () => setState('error', 'websocket');
@@ -181,7 +226,11 @@ export function startShell({ host, ctx, deviceId, deviceName, onExit }) {
     }
     if (disposed) return;
 
-    const mono = getComputedStyle(document.documentElement).getPropertyValue('--mono').trim();
+    const mono = getComputedStyle(document.documentElement).getPropertyValue('--font-mono').trim();
+    // xterm measures a cell once, on open. Measured against the fallback face
+    // while Geist Mono is still loading, every column came out the wrong width.
+    try { await document.fonts?.load('14px "Geist Mono"'); } catch { /* fallback face */ }
+    if (disposed) return;
     term = new window.Terminal({
       // Resolved, not a var(): xterm measures the font on a canvas, where a
       // CSS variable is just an unknown family name.
@@ -200,6 +249,12 @@ export function startShell({ host, ctx, deviceId, deviceName, onExit }) {
     fit.fit();
 
     term.onData((d) => {
+      // Latched Ctrl: the next character becomes its control code (c → ^C).
+      if (ctrl && d.length === 1) {
+        const c = d.toUpperCase().charCodeAt(0);
+        if ((c >= 64 && c <= 95) || d === ' ') d = String.fromCharCode(d === ' ' ? 0 : c & 0x1f);
+        setCtrl(false);
+      }
       if (ws?.readyState === WebSocket.OPEN) ws.send(new TextEncoder().encode(d));
     });
 
@@ -213,18 +268,31 @@ export function startShell({ host, ctx, deviceId, deviceName, onExit }) {
     connect();
   })();
 
-  host.addEventListener('click', (e) => {
+  // A key must not take focus from the terminal: on a phone, focus leaving
+  // xterm's hidden textarea is what drops the keyboard.
+  keysEl.addEventListener('pointerdown', (e) => { if (e.target.closest('button')) e.preventDefault(); });
+
+  // On the view, not on `host`: host is the module's root and outlives this
+  // page, so a listener there kept answering clicks after you had left.
+  view.addEventListener('click', (e) => {
     const key = e.target.closest('[data-key]');
     if (key) {
       const [, seq] = KEYS[Number(key.dataset.key)] || [];
-      if (seq && ws?.readyState === WebSocket.OPEN) ws.send(new TextEncoder().encode(seq));
+      if (seq == null) setCtrl(!ctrl);
+      else {
+        if (ws?.readyState === WebSocket.OPEN) ws.send(new TextEncoder().encode(seq));
+        setCtrl(false);
+      }
       term?.focus();
       return;
     }
-    const act = e.target.closest('[data-act]')?.dataset.act;
+    const btn = e.target.closest('[data-act]');
+    const act = btn?.dataset.act;
     if (act === 'exit') onExit?.();
-    else if (act === 'keys') keysEl.hidden = !keysEl.hidden;
-    else if (act === 'kbd') term?.focus();
+    else if (act === 'keys') {
+      keysEl.hidden = !keysEl.hidden;
+      btn.setAttribute('aria-pressed', String(!keysEl.hidden));
+    } else if (act === 'kbd') term?.focus();
     else if (act === 'reconnect') {
       try { ws?.close(); } catch { /* already gone */ }
       term?.reset();
@@ -234,6 +302,9 @@ export function startShell({ host, ctx, deviceId, deviceName, onExit }) {
 
   return () => {
     disposed = true;
+    vv?.removeEventListener('resize', onViewport);
+    vv?.removeEventListener('scroll', onViewport);
+    takeover(false);
     try { ro?.disconnect(); } catch { /* never observed */ }
     try { ws?.close(); } catch { /* already gone */ }
     try { term?.dispose(); } catch { /* never opened */ }

@@ -695,6 +695,19 @@ server.on('upgrade', (req, socket, head) => {
 
   const { pathname } = new URL(req.url, 'http://x');
   if (pathname === '/guac' && guac) {
+    // guacamole-lite reads connectionSettings.connection off a token it
+    // failed to decrypt — a TypeError in a promise that takes the whole
+    // gateway down. One malformed ?token= (a client that got an error body
+    // instead of a token, and asked for "undefined") must cost a 400, not
+    // every open session.
+    try {
+      const token = new URL(req.url, 'http://x').searchParams.get('token') || '';
+      if (!new GuacCrypt('AES-256-CBC', GUAC_KEY).decrypt(token)?.connection) throw new Error('no connection');
+    } catch {
+      socket.write('HTTP/1.1 400 Bad Request\r\n\r\n');
+      socket.destroy();
+      return;
+    }
     guac.webSocketServer.handleUpgrade(req, socket, head, (ws) =>
       guac.webSocketServer.emit('connection', ws, req));
     return;
