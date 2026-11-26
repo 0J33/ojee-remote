@@ -12,14 +12,14 @@
    stealing space from it.
    ============================================================ */
 
-.rs { position: fixed; inset: 0; z-index: var(--z-modal); background: var(--bg-0); }
+.rs { position: fixed; inset: 0; z-index: var(--z-modal); background: #000; } /* a remote desktop letterboxes on black in either theme */
 
 /* The remote screen owns the viewport. 100dvh, not 100vh: on iOS the latter
    is the *largest* viewport and leaves the bottom strip under the browser UI. */
 .rs-screen {
   position: absolute; inset: 0;
   overflow: hidden;
-  background: var(--bg-0);
+  background: #000;
   /* The session owns its own gestures; browser pan/zoom on top of a trackpad
      surface fights every drag. */
   touch-action: none;
