@@ -40,3 +40,20 @@
 @container app (max-width: 699px) {
   .rsh .rx-name span { display: none; }
 }
+
+/* Paste / Copy sheets: a plain text box, where a phone's own long-press
+   paste and selection work (xterm has neither on touch). Terminal text in
+   the mono face; 16px on phones (ojee-ui3) so iOS does not zoom into it. */
+.sh-clip { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.sh-clip-t {
+  width: 100%; min-width: 0; min-height: 180px; max-height: 50vh;
+  font-family: var(--font-mono); font-size: 13px; line-height: 1.5;
+  white-space: pre; overflow: auto; overflow-wrap: normal;
+  -webkit-user-select: text; user-select: text; -webkit-touch-callout: default;
+}
+.sh-clip-hint { margin: 0; color: var(--fg-3); font-size: 12.5px; line-height: 1.45; }
+.sh-clip-hint:empty { display: none; }
+@media (pointer: coarse) {
+  /* a thumb selects down a column, not across one: wrap the long lines */
+  .sh-clip-t { font-size: 16px; min-height: 140px; max-height: 42vh; white-space: pre-wrap; overflow-wrap: anywhere; }
+}

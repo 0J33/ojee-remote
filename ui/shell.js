@@ -17,6 +17,26 @@
                    screen. Ctrl latches: tap it, then a letter.
      ⌨             raises the OS keyboard.
 
+   Copy and paste. xterm.js on its own maps Ctrl+C and Ctrl+V to
+   ^C and ^V, leaves Ctrl+Shift+C to the browser (Chrome's
+   DevTools inspector), and has no touch selection at all, so on
+   Linux there was no keyboard copy and on a phone no copy or
+   paste of any kind. Here:
+
+     keys          Ctrl+Shift+C / Ctrl+Insert copy the selection;
+                   Ctrl+C copies when there IS a selection and is
+                   ^C otherwise; Ctrl+V, Ctrl+Shift+V, Shift+Insert
+                   paste (the browser's own paste, which xterm
+                   turns into input). A Mac's Cmd+C / Cmd+V were
+                   already the browser's and stay so. ^V itself
+                   is still the key row's Ctrl, then v.
+     Paste         reads the clipboard (a permission prompt on
+                   Chrome, a Paste bubble on iOS); refused or
+                   unsupported, a sheet to paste into instead.
+     Copy          the selection, or, with none (a phone cannot
+                   make one), a sheet with the terminal's text
+                   to select from natively.
+
    Full screen like the Screen page. On a phone the frame follows
    the VISUAL viewport, so when the keyboard opens the terminal
    shrinks to the space above it (iOS only shrinks the visual
@@ -27,7 +47,7 @@
    plain ES module with no build step.
    ============================================================ */
 
-import { ic, ensureIcons, takeover } from './ui3.js';
+import { ic, ensureIcons, takeover, loadUi3 } from './ui3.js';
 
 let loading = null;
 
@@ -73,6 +93,57 @@ function themeFromCss() {
   };
 }
 
+/** Apple keyboards copy and paste with Cmd, which xterm already leaves to the browser. */
+const APPLE = /Mac|iPhone|iPad|iPod/.test(navigator.platform || navigator.userAgent);
+
+/**
+ * Put text on the clipboard. The async API where it exists (a secure context:
+ * the console is https, localhost counts), else the old copy command on a
+ * throwaway textarea. Must be called inside the click or keydown that asked
+ * for it: both paths need that gesture, and Safari checks it strictly.
+ * @returns {Promise<boolean>}
+ */
+export function copyText(text) {
+  const legacy = () => {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.cssText = 'position:fixed;top:0;left:0;width:1px;height:1px;opacity:0;font-size:16px';
+    const prev = document.activeElement;
+    document.body.appendChild(ta);
+    ta.select();
+    ta.setSelectionRange(0, text.length);
+    let ok = false;
+    try { ok = document.execCommand('copy'); } catch { /* not allowed */ }
+    ta.remove();
+    prev?.focus?.({ preventScroll: true });
+    return ok;
+  };
+  if (navigator.clipboard?.writeText) {
+    return navigator.clipboard.writeText(text).then(() => true, () => legacy());
+  }
+  return Promise.resolve(legacy());
+}
+
+/**
+ * The terminal's text, scrollback included, as lines a person would copy:
+ * a row xterm wrapped is joined back onto the one before it, trailing blank
+ * rows are dropped.
+ */
+export function bufferText(term, maxLines = 2000) {
+  const b = term.buffer.active;
+  const out = [];
+  for (let i = Math.max(0, b.length - maxLines); i < b.length; i++) {
+    const line = b.getLine(i);
+    if (!line) continue;
+    const t = line.translateToString(true);
+    if (line.isWrapped && out.length) out[out.length - 1] += t;
+    else out.push(t);
+  }
+  while (out.length && !out[out.length - 1].trim()) out.pop();
+  return out.join('\n');
+}
+
 const KEYS = [
   ['Ctrl', null],
   ['Esc', '\x1b'], ['Tab', '\t'], ['↑', '\x1b[A'], ['↓', '\x1b[B'],
@@ -110,6 +181,8 @@ export function startShell({ host, ctx, deviceId, deviceName, onExit }) {
           <span class="st rx-state" data-kind="info"><span class="dot live"></span><span class="sh-state-t">connecting</span></span>
         </div>
         <div class="rx-acts">
+          <button type="button" class="ib" data-act="paste" title="Paste (${APPLE ? '⌘V' : 'Ctrl+V'})" aria-label="Paste">${ic('i-paste', 'l')}</button>
+          <button type="button" class="ib" data-act="copy" title="Copy selection (${APPLE ? '⌘C' : 'Ctrl+Shift+C'})" aria-label="Copy selection">${ic('i-copy', 'l')}</button>
           <button type="button" class="ib" data-act="keys" aria-pressed="${touch}" title="Special keys" aria-label="Special keys">${ic('i-command', 'l')}</button>
           ${touch ? `<button type="button" class="ib" data-act="kbd" title="Show keyboard" aria-label="Show keyboard">${ic('i-keyboard', 'l')}</button>` : ''}
           <button type="button" class="ib" data-act="reconnect" title="Reconnect" aria-label="Reconnect">${ic('i-refresh', 'l')}</button>
@@ -177,6 +250,135 @@ export function startShell({ host, ctx, deviceId, deviceName, onExit }) {
     if (!term || ws?.readyState !== WebSocket.OPEN) return;
     ws.send(JSON.stringify({ t: 'resize', cols: term.cols, rows: term.rows }));
   };
+
+  // ── copy and paste ──────────────────────────────────────────────────
+  const toast = (kind, title, detail) => ctx.toast?.(kind, title, detail);
+  const plural = (n) => `${n} character${n === 1 ? '' : 's'}`;
+
+  /** Pasted text goes in as typing would, bracketed when the shell asked for it. */
+  function sendPaste(text) {
+    if (!term || !text) return;
+    if (ws?.readyState !== WebSocket.OPEN) {
+      toast('warn', 'Not connected', 'Reconnect, then paste again.');
+      return;
+    }
+    setCtrl(false);
+    term.paste(text);
+    if (!touch) term.focus();
+  }
+
+  function copySelection({ clear = false, quiet = false } = {}) {
+    const text = term?.getSelection() || '';
+    if (!text) return false;
+    copyText(text).then((ok) => {
+      if (ok) { if (!quiet) toast('ok', 'Copied', plural(text.length)); } else toast('err', 'Copy failed', 'The browser refused the clipboard.');
+    });
+    if (clear) term.clearSelection();
+    return true;
+  }
+
+  /**
+   * A sheet that is a plain text box. Here the phone's own text handling
+   * works where the terminal's cannot: long-press to paste into it, or to
+   * select out of it.
+   */
+  async function textSheet({ title, sub, value = '', readOnly, primary, onPrimary }) {
+    const u = await loadUi3(ctx.base);
+    if (!u?.openSheet) return null;
+    const body = document.createElement('div');
+    body.className = 'sh-clip';
+    body.innerHTML = `<textarea class="in sh-clip-t" rows="10" spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="off"${readOnly ? ' readonly' : ''}></textarea>
+      <p class="sh-clip-hint"></p>`;
+    const ta = body.querySelector('textarea');
+    ta.value = value;
+    const s = u.openSheet({
+      title, sub, body, width: 560,
+      actions: [
+        { label: 'Cancel', variant: 'ghost', value: null },
+        { label: primary, variant: 'primary', onClick: ({ close }) => onPrimary(ta, close) },
+      ],
+    });
+    s.el.classList.add('rx-sheet', 'sh-clip-sheet');
+    s.done.then(() => { if (!touch) term?.focus(); });
+    return { ...s, ta, hint: body.querySelector('.sh-clip-hint'), btn: s.el.querySelector('.sheet-f .btn.pri') };
+  }
+
+  async function openPasteSheet(why) {
+    const s = await textSheet({
+      title: 'Paste into the terminal',
+      sub: deviceName || deviceId,
+      readOnly: false,
+      primary: 'Send',
+      onPrimary: (ta, close) => {
+        if (!ta.value) { ta.focus(); return; }
+        close('sent');
+        sendPaste(ta.value);
+      },
+    });
+    if (!s) {
+      const t = window.prompt('Paste into the terminal');
+      if (t) sendPaste(t);
+      return;
+    }
+    s.ta.placeholder = touch ? 'Touch and hold here, then Paste' : 'Paste here (Ctrl+V), then Send';
+    s.hint.textContent = why || 'Sent as one paste: a newline in it runs a line, so look it over first.';
+    // Ctrl/Cmd+Enter sends, as a chat box would.
+    s.ta.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); s.btn.click(); }
+    });
+  }
+
+  async function pasteClipboard() {
+    // Called straight from the click: readText needs that gesture.
+    if (navigator.clipboard?.readText) {
+      try {
+        const text = await navigator.clipboard.readText();
+        if (text) { sendPaste(text); return; }
+        toast('info', 'Clipboard', 'There is no text on the clipboard.');
+        return;
+      } catch { /* refused, or dismissed: the sheet below */ }
+    }
+    openPasteSheet(navigator.clipboard?.readText
+      ? 'The browser did not hand over the clipboard, so paste it here instead.'
+      : '');
+  }
+
+  async function openCopySheet() {
+    const all = term ? bufferText(term) : '';
+    if (!all) { toast('info', 'Nothing to copy', 'The terminal is empty.'); return; }
+    const s = await textSheet({
+      title: 'Copy from the terminal',
+      sub: deviceName || deviceId,
+      value: all,
+      readOnly: true,
+      primary: 'Copy all',
+      onPrimary: (ta, close) => {
+        const a = ta.selectionStart; const b = ta.selectionEnd;
+        const text = b > a ? ta.value.slice(a, b) : ta.value;
+        copyText(text).then((ok) => {
+          if (ok) { close('copied'); toast('ok', 'Copied', plural(text.length)); } else {
+            s.hint.textContent = 'The browser refused the clipboard. Select the text and copy it yourself.';
+          }
+        });
+      },
+    });
+    if (!s) { window.prompt('Copy from the terminal', all.slice(-4000)); return; }
+    s.hint.textContent = touch
+      ? 'Touch and hold to select part of it, or copy it all.'
+      : 'Select part of it to copy just that, or copy it all.';
+    // The end of the output is what you came for.
+    s.ta.scrollTop = s.ta.scrollHeight;
+    s.ta.setSelectionRange(all.length, all.length);
+    const label = () => {
+      s.btn.textContent = s.ta.selectionEnd > s.ta.selectionStart ? 'Copy selected' : 'Copy all';
+    };
+    s.ta.addEventListener('select', label);
+    s.ta.addEventListener('keyup', label);
+    s.ta.addEventListener('pointerup', label);
+    s.ta.addEventListener('touchend', () => setTimeout(label, 0));
+    document.addEventListener('selectionchange', label);
+    s.done.then(() => document.removeEventListener('selectionchange', label));
+  }
 
   function connect() {
     const proto = location.protocol === 'https:' ? 'wss' : 'ws';
@@ -248,6 +450,35 @@ export function startShell({ host, ctx, deviceId, deviceName, onExit }) {
     term.open(termEl);
     fit.fit();
 
+    // Copy and paste keys (see the header). Returning false keeps xterm from
+    // turning the key into a control code; not calling preventDefault on the
+    // paste keys is what lets the browser's paste event through.
+    if (!APPLE) {
+      term.attachCustomKeyEventHandler((e) => {
+        if (!e.ctrlKey && !e.shiftKey) return true;
+        if (e.altKey || e.metaKey) return true;
+        const is = (ch) => e.code === `Key${ch}` || e.key.toLowerCase() === ch.toLowerCase();
+        const ins = e.key === 'Insert';
+        const copy = (e.ctrlKey && e.shiftKey && is('C'))
+          || (e.ctrlKey && !e.shiftKey && ins)
+          || (e.ctrlKey && !e.shiftKey && is('C') && term.hasSelection());
+        if (copy) {
+          if (e.type === 'keydown') {
+            e.preventDefault();       // Ctrl+Shift+C is Chrome's element inspector
+            // Ctrl+C clears what it copied, so the next one is ^C again.
+            copySelection({ clear: !e.shiftKey && !ins, quiet: true });
+          }
+          return false;
+        }
+        const paste = (e.ctrlKey && is('V')) || (e.shiftKey && !e.ctrlKey && ins);
+        if (paste) {
+          if (e.type === 'keydown') setCtrl(false);
+          return false;
+        }
+        return true;
+      });
+    }
+
     term.onData((d) => {
       // Latched Ctrl: the next character becomes its control code (c → ^C).
       if (ctrl && d.length === 1) {
@@ -271,6 +502,11 @@ export function startShell({ host, ctx, deviceId, deviceName, onExit }) {
   // A key must not take focus from the terminal: on a phone, focus leaving
   // xterm's hidden textarea is what drops the keyboard.
   keysEl.addEventListener('pointerdown', (e) => { if (e.target.closest('button')) e.preventDefault(); });
+  // Nor may Paste or Copy: the keyboard should still be up, and the terminal
+  // still focused, once the text has gone in.
+  for (const a of ['paste', 'copy']) {
+    view.querySelector(`[data-act="${a}"]`).addEventListener('pointerdown', (e) => e.preventDefault());
+  }
 
   // On the view, not on `host`: host is the module's root and outlives this
   // page, so a listener there kept answering clicks after you had left.
@@ -293,6 +529,8 @@ export function startShell({ host, ctx, deviceId, deviceName, onExit }) {
       keysEl.hidden = !keysEl.hidden;
       btn.setAttribute('aria-pressed', String(!keysEl.hidden));
     } else if (act === 'kbd') term?.focus();
+    else if (act === 'paste') pasteClipboard();
+    else if (act === 'copy') { if (!copySelection()) openCopySheet(); }
     else if (act === 'reconnect') {
       try { ws?.close(); } catch { /* already gone */ }
       term?.reset();
