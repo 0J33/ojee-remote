@@ -116,7 +116,7 @@ def _encoder_candidates(bitrate: int = BITRATE_START) -> list[tuple[str, str]]:
         # disagree about which ones exist:
         #
         #   default     full encoder, bitrate-controlled. The reference laptop.
-        #   low-power   some chips ship ONLY the low-power encoder (the HP box's
+        #   low-power   some chips ship ONLY the low-power encoder (pavilion's
         #               Ice Lake exposes just VAEntrypointEncSliceLP), so the
         #               default request fails there, every time.
         #   lp + cqp    and low-power CBR needs the GPU's HuC firmware loaded

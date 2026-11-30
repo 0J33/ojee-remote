@@ -210,8 +210,8 @@ export class DeviceRegistry {
 
     for (const d of this.devices) {
       // A loopback ssh host opens a shell on whatever machine the GATEWAY
-      // runs on — the HP box — under the name of another machine. That is
-      // how "Shell on LOQ" once landed on HP. Only a device that says it is
+      // runs on — pavilion — under the name of another machine. That is
+      // how "Shell on LOQ" once landed on pavilion. Only a device that says it is
       // the gateway's own machine may point at itself.
       if (d.ssh && /^(127\.|localhost$|::1$)/.test(d.ssh.host) && !raw.find((x) => x.id === d.id)?.local) {
         console.warn(`[devices] ${d.id}: ssh host ${d.ssh.host} is this gateway, not ${d.name} — Shell and Files disabled for it. Use the machine's tailnet address, or set "local": true if the gateway really runs on ${d.name}.`);

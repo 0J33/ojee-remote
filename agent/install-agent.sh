@@ -102,7 +102,7 @@ if gst-inspect-1.0 vaapih264enc >/dev/null 2>&1; then
 elif gst-inspect-1.0 x264enc >/dev/null 2>&1; then
   warn "no VAAPI encoder — falling back to x264enc (software, more CPU)"
   # Software encoding is where the lag comes from on a laptop CPU: it cost the
-  # HP box ~180% CPU for an idle desktop. With an Intel iGPU, this is the fix.
+  # pavilion ~180% CPU for an idle desktop. With an Intel iGPU, this is the fix.
   warn "  with an Intel GPU: sudo apt install gstreamer1.0-vaapi   (then restart the agent)"
 else
   die "no H.264 encoder — sudo apt install gstreamer1.0-vaapi gstreamer1.0-plugins-ugly"

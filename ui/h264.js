@@ -2,7 +2,7 @@
  * The frame size an H.264 stream actually carries, read from its SPS.
  *
  * The agent announces a size with each layout, and for a single monitor that
- * is the monitor's LOGICAL size. On a scaled display those differ: the HP box's
+ * is the monitor's LOGICAL size. On a scaled display those differ: pavilion's
  * panel is 1920x1080 at 125%, mutter records it at 1920x1080, and the agent
  * announced 1536x864. The canvas path draws each frame scaled into whatever
  * size it was told, so it looked fine. The Media Source path writes that size

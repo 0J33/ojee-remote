@@ -49,7 +49,7 @@ let inSession = false;
  * One landing view: every machine, each with its three verbs on the card.
  * This used to be three tabs — Screen, Shell, Files — each showing the same
  * device list filtered and captioned differently, so "open a terminal on the
- * HP" was tab, then card, then terminal, and a machine's screen and shell
+ * pavilion" was tab, then card, then terminal, and a machine's screen and shell
  * state were never on screen together. Now the card is the machine and the
  * buttons are what you can do to it.
  */

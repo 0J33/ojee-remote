@@ -778,7 +778,7 @@ async def _run_together(*coros) -> list[BaseException]:
 
     This is asyncio.TaskGroup's contract, written out because TaskGroup — and
     the `except*` that goes with it — needs Python 3.11, and the machines this
-    agent runs on do not all have it. The HP box is Zorin 17 on Ubuntu 22.04:
+    agent runs on do not all have it. pavilion is Zorin 17 on Ubuntu 22.04:
     Python 3.10, and its GObject and D-Bus bindings are built for that
     interpreter, so "install a newer Python" is not an option there.
 
