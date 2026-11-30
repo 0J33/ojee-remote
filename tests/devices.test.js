@@ -40,3 +40,28 @@ test('boot target and os are published; the command never is', () => {
   assert.ok(!JSON.stringify(d).includes('secret-cmd'));
   assert.equal(reg.get('loq-linux').boot.command, 'secret-cmd');
 });
+
+test('an rdp port is knocked on once a minute while the host shell stays up', async () => {
+  const reg = new DeviceRegistry({ file: write([
+    { id: 'srv', name: 'Server', host: '100.1.2.3', port: 3389, transport: 'rdp',
+      ssh: { host: '100.1.2.3', port: 22, username: 'u' } },
+  ]) });
+  const knocks = { 22: 0, 3389: 0 };
+  let up = { 22: true, 3389: true };
+  reg.probe = async (device, target = null) => {
+    const port = (target || reg.probeTarget(device)).port;
+    knocks[port] += 1;
+    return { online: up[port], latencyMs: up[port] ? 1 : null, error: up[port] ? null : 'ECONNREFUSED' };
+  };
+  const dev = reg.get('srv');
+  for (let i = 0; i < 5; i++) await reg.refresh(dev);
+  assert.deepEqual(knocks, { 22: 5, 3389: 1 });
+  assert.equal(reg.list()[0].online, true);
+
+  // The host going away is still seen on the very next tick.
+  up = { 22: false, 3389: false };
+  await reg.refresh(dev);
+  assert.equal(knocks[3389], 2);
+  assert.equal(reg.list()[0].online, false);
+  assert.equal(reg.list()[0].shellOnline, false);
+});

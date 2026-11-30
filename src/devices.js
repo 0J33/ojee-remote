@@ -23,6 +23,17 @@ import { connect } from 'node:net';
 const PROBE_TIMEOUT_MS = 2500;
 
 /**
+ * How often a screen port (rdp/vnc) is probed while the device's shell probe
+ * says the host is up and nothing has changed. A bare TCP connect is a failed
+ * handshake to xrdp, which logs ~7 ERROR lines for each one: probed every 5 s
+ * from both console nodes, disinteg's xrdp.log grew by ~125k lines a day of
+ * our own probes. The shell probe keeps the 5 s pace, so a host going down
+ * still shows at once; only an RDP server dying on a host that stays up is
+ * seen up to a minute later.
+ */
+const SCREEN_PROBE_EVERY_MS = 60_000;
+
+/**
  * How a device's monitors behave. Declared per device rather than inferred,
  * because they are genuinely different and the UI has to be honest about it.
  *
@@ -324,13 +335,20 @@ export class DeviceRegistry {
     // be down while sshd answers, and the Shell and Files views are perfectly
     // usable then. Probing only the screen reported those devices as offline
     // and the chooser refused the click.
-    const [r, shell] = await Promise.all([
-      this.probe(device),
-      device.ssh && device.transport !== 'ssh'
-        ? this.probe(device, { host: device.ssh.host, port: device.ssh.port })
-        : Promise.resolve(null),
-    ]);
     const prev = this.presence.get(device.id) || {};
+    const hasShell = Boolean(device.ssh && device.transport !== 'ssh');
+    const shell = hasShell
+      ? await this.probe(device, { host: device.ssh.host, port: device.ssh.port })
+      : null;
+    // A screen port that answered recently on a host whose shell is still up
+    // need not be knocked on again yet (see SCREEN_PROBE_EVERY_MS).
+    const screenPort = device.transport === 'rdp' || device.transport === 'vnc';
+    const reuse = screenPort && hasShell && shell.online && prev.online === true
+      && prev.shell?.online === true && prev.screenCheckedAt
+      && Date.now() - prev.screenCheckedAt < SCREEN_PROBE_EVERY_MS;
+    const r = reuse
+      ? { online: true, latencyMs: prev.latencyMs, error: null }
+      : await this.probe(device);
     const shellState = device.ssh
       ? (shell
         ? { online: shell.online, latencyMs: shell.latencyMs, error: shell.error }
@@ -346,6 +364,7 @@ export class DeviceRegistry {
       since: flipped ? Date.now() : (prev.since ?? Date.now()),
       latencyMs: r.latencyMs,
       checkedAt: Date.now(),
+      screenCheckedAt: reuse ? prev.screenCheckedAt : Date.now(),
       error: r.error,
     });
     return flipped;
@@ -370,4 +389,4 @@ export class DeviceRegistry {
   }
 }
 
-export { MONITOR_MODES, TRANSPORTS, PROBE_TIMEOUT_MS };
+export { MONITOR_MODES, TRANSPORTS, PROBE_TIMEOUT_MS, SCREEN_PROBE_EVERY_MS };
